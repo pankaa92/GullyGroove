@@ -43,16 +43,16 @@ const envConfig: FirebaseAppletConfig = {
 };
 
 const firebaseConfig = {
-  projectId: envConfig.projectId || localFileConfig.projectId || '',
-  appId: envConfig.appId || localFileConfig.appId || '',
-  apiKey: envConfig.apiKey || localFileConfig.apiKey || '',
-  authDomain: envConfig.authDomain || localFileConfig.authDomain || '',
+  projectId: localFileConfig.projectId || envConfig.projectId || '',
+  appId: localFileConfig.appId || envConfig.appId || '',
+  apiKey: localFileConfig.apiKey || envConfig.apiKey || '',
+  authDomain: localFileConfig.authDomain || envConfig.authDomain || '',
   firestoreDatabaseId:
-    envConfig.firestoreDatabaseId || localFileConfig.firestoreDatabaseId || '',
-  storageBucket: envConfig.storageBucket || localFileConfig.storageBucket || '',
+    localFileConfig.firestoreDatabaseId || envConfig.firestoreDatabaseId || '',
+  storageBucket: localFileConfig.storageBucket || envConfig.storageBucket || '',
   messagingSenderId:
-    envConfig.messagingSenderId || localFileConfig.messagingSenderId || '',
-  measurementId: envConfig.measurementId || localFileConfig.measurementId || '',
+    localFileConfig.messagingSenderId || envConfig.messagingSenderId || '',
+  measurementId: localFileConfig.measurementId || envConfig.measurementId || '',
 };
 
 export const isFirebaseConfigured = Boolean(
