@@ -12,6 +12,10 @@ import {
   synthesizeGroovySpeechWav,
 } from './src/server/geminiClient';
 import {
+  invalidateAudiusStreamUrl,
+  resolveAudiusStreamUrl,
+} from './src/server/providers/audiusProvider';
+import {
   catalogService,
   isPrivatePlaylistId,
 } from './src/server/providers/catalogService';
@@ -419,10 +423,6 @@ async function startServer() {
       return;
     }
 
-    const upstreamUrl = `https://api.audius.co/v1/tracks/${encodeURIComponent(
-      audiusId
-    )}/stream?app_name=GullyGroove`;
-
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12000);
     req.on('close', () => controller.abort());
@@ -433,10 +433,24 @@ async function startServer() {
         headers.Range = req.headers.range;
       }
 
-      const upstream = await fetch(upstreamUrl, {
+      const resolvedUrl = await resolveAudiusStreamUrl(audiusId, controller.signal);
+      let upstream = await fetch(resolvedUrl, {
         headers,
         signal: controller.signal,
       });
+
+      if (!upstream.ok) {
+        invalidateAudiusStreamUrl(audiusId);
+        const fallbackUrl = `https://api.audius.co/v1/tracks/${encodeURIComponent(
+          audiusId
+        )}/stream?app_name=GullyGroove`;
+        if (resolvedUrl !== fallbackUrl) {
+          upstream = await fetch(fallbackUrl, {
+            headers,
+            signal: controller.signal,
+          });
+        }
+      }
 
       if (!upstream.ok || !upstream.body) {
         res.status(upstream.status || 502).json({ error: 'Upstream stream unavailable' });

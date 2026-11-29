@@ -270,6 +270,13 @@ function stripPoliteFillers(norm: string): string {
 }
 
 const PLAYLIST_ALIASES: Record<string, string[]> = {
+  'trending-songs': [
+    'trending songs',
+    'trending',
+    'trending playlist',
+    'viral songs',
+    'viral hits',
+  ],
   'top-50-hindi': [
     'top hindi songs',
     'top hindi',

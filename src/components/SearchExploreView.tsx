@@ -18,6 +18,7 @@ interface SearchExploreViewProps {
   isPlaying: boolean;
   favorites: Set<string>;
   onPlayTrack: (track: Track, list: Track[]) => void;
+  onWarmTrack?: (track: Track) => void;
   onToggleFavorite: (trackId: string, track?: Track) => void;
   onAddToPlaylist: (trackId: string, playlistId: string, track?: Track) => void;
 }
@@ -29,6 +30,7 @@ export function SearchExploreView({
   isPlaying,
   favorites,
   onPlayTrack,
+  onWarmTrack,
   onToggleFavorite,
   onAddToPlaylist,
 }: SearchExploreViewProps) {
@@ -83,7 +85,7 @@ export function SearchExploreView({
       } finally {
         setLoading(false);
       }
-    }, 200);
+    }, 120);
 
     return () => {
       clearTimeout(timer);
@@ -151,6 +153,17 @@ export function SearchExploreView({
     }
     return Array.from(map.values());
   }, [localTracks, liveTracksById, allTracks, trimmedQuery]);
+
+  // Pre-warm top search result so clicking play starts playback immediately
+  useEffect(() => {
+    if (!onWarmTrack || !hasSearchQuery || isPlaying) return;
+    const topCandidate = displayedLocalTracks[0] || displayedExternalTracks[0];
+    if (!topCandidate) return;
+    const timer = window.setTimeout(() => {
+      onWarmTrack(topCandidate);
+    }, 140);
+    return () => window.clearTimeout(timer);
+  }, [onWarmTrack, hasSearchQuery, isPlaying, displayedLocalTracks, displayedExternalTracks]);
 
   return (
     <section className="space-y-6 gg-view-enter">
@@ -274,6 +287,7 @@ export function SearchExploreView({
                       isFavorite={favorites.has(track.id)}
                       playlists={playlists}
                       onPlayToggle={(t) => onPlayTrack(t, displayedExternalTracks)}
+                      onWarmTrack={onWarmTrack}
                       onToggleFavorite={onToggleFavorite}
                       onAddToPlaylist={onAddToPlaylist}
                     />
@@ -294,7 +308,7 @@ export function SearchExploreView({
               </span>
             </div>
 
-            {loading ? (
+            {loading && displayedLocalTracks.length === 0 ? (
               <div className="space-y-2">
                 {[0, 1, 2, 3].map((row) => (
                   <div
@@ -334,6 +348,7 @@ export function SearchExploreView({
                         isFavorite={favorites.has(track.id)}
                         playlists={playlists}
                         onPlayToggle={(t) => onPlayTrack(t, displayedLocalTracks)}
+                        onWarmTrack={onWarmTrack}
                         onToggleFavorite={onToggleFavorite}
                         onAddToPlaylist={onAddToPlaylist}
                       />

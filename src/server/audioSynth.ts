@@ -31,6 +31,23 @@ function createRng(seedStr: string): () => number {
 }
 
 const wavCache = new Map<string, Buffer>();
+const SIN_LUT_SIZE = 4096;
+const SIN_LUT_MASK = SIN_LUT_SIZE - 1;
+const SIN_LUT = new Float32Array(SIN_LUT_SIZE);
+for (let i = 0; i < SIN_LUT_SIZE; i += 1) {
+  SIN_LUT[i] = Math.sin((2 * Math.PI * i) / SIN_LUT_SIZE);
+}
+
+function fastSinNorm(phaseCycles: number): number {
+  return SIN_LUT[(phaseCycles * SIN_LUT_SIZE) & SIN_LUT_MASK];
+}
+
+function fastTanh(x: number): number {
+  if (x > 3) return 1;
+  if (x < -3) return -1;
+  const x2 = x * x;
+  return (x * (27 + x2)) / (27 + 9 * x2);
+}
 
 export function generateTrackWav(
   trackId: string,
@@ -49,7 +66,7 @@ export function generateTrackWav(
   const numChannels = 1;
   const bitsPerSample = 16;
   const dataSize = totalSamples * numChannels * (bitsPerSample / 8);
-  const buffer = Buffer.alloc(44 + dataSize);
+  const buffer = Buffer.allocUnsafe(44 + dataSize);
 
   // RIFF / WAVE Header
   buffer.write('RIFF', 0);
@@ -103,70 +120,75 @@ export function generateTrackWav(
   const isLofi = profile.groove === 'lofi-ambient' || profile.groove === 'sufi-chill';
   const isRetro = profile.groove === 'retro-vinyl' || profile.groove === 'highway-folk';
 
-  for (let i = 0; i < totalSamples; i++) {
-    const t = i / sampleRate;
-    const progress = t / clampedDuration; // 0..1 across full song
+  const invSampleRate = 1 / sampleRate;
+  const invDuration = 1 / clampedDuration;
+  const invStepDur = 1 / stepDur;
+  const baseIntensity = 0.68 + profile.intensity * 0.2;
+  const bassAmp = isLofi ? 0.24 : 0.44;
+  const leadDecayRate = isDhol ? 8.2 : isLofi ? 3.0 : 4.6;
+  const bassDecayRate = isWorkout ? 7 : 5;
+  const hasVibrato = isLofi || isRetro || false;
+  const pcmView = new DataView(buffer.buffer, buffer.byteOffset + 44, dataSize);
 
-    // Full-song structural arrangement:
-    // 0.00-0.08 Intro | 0.08-0.28 Verse 1 | 0.28-0.46 Chorus 1
-    // 0.46-0.60 Instrumental Bridge | 0.60-0.76 Verse 2
-    // 0.76-0.94 Final Chorus | 0.94-1.00 Outro
+  for (let i = 0; i < totalSamples; i++) {
+    const t = i * invSampleRate;
+    const progress = t * invDuration;
+
     const isIntro = progress < 0.08;
-    const isChorus = (progress >= 0.28 && progress < 0.46) || (progress >= 0.76 && progress < 0.94);
-    const isBridge = progress >= 0.46 && progress < 0.60;
+    const isChorus =
+      (progress >= 0.28 && progress < 0.46) || (progress >= 0.76 && progress < 0.94);
+    const isBridge = progress >= 0.46 && progress < 0.6;
     const isOutro = progress >= 0.94;
 
-    const stepIndex = Math.floor(t / stepDur);
+    const stepIndex = (t * invStepDur) | 0;
     const stepTime = t - stepIndex * stepDur;
-    const stepPhase = stepTime / stepDur;
+    const stepPhase = stepTime * invStepDur;
 
-    const barIndex = Math.floor(stepIndex / 8);
+    const barIndex = stepIndex >> 3;
     const activeChords = isChorus ? chorusChords : verseChords;
     const chordHz = activeChords[barIndex % activeChords.length];
 
     // 1. Warm Chord Pad / Tanpura Drone
-    const padEnv = (isChorus ? 0.28 : 0.21) + 0.05 * Math.sin(2 * Math.PI * 0.22 * t);
+    const padEnv = (isChorus ? 0.28 : 0.21) + 0.05 * fastSinNorm(0.22 * t);
+    const chordPhase = chordHz * t;
     const pad =
-      (Math.sin(2 * Math.PI * chordHz * t) +
-        0.55 * Math.sin(2 * Math.PI * chordHz * 1.5 * t) +
-        (isChorus ? 0.42 : 0.28) * Math.sin(2 * Math.PI * chordHz * 2 * t)) *
+      (fastSinNorm(chordPhase) +
+        0.55 * fastSinNorm(chordPhase * 1.5) +
+        (isChorus ? 0.42 : 0.28) * fastSinNorm(chordPhase * 2)) *
       padEnv *
       0.32;
 
-    // 2. Melodic Lead (switches motif & octave lift per song section)
+    // 2. Melodic Lead
     const activeMotif = isChorus ? chorusMotif : isBridge ? bridgeMotif : verseMotif;
-    const noteDegree = activeMotif[stepIndex % motifLength];
+    const noteDegree = activeMotif[stepIndex & 15];
     const octaveMult = isLofi ? (isChorus ? 1.5 : 1) : isChorus ? 2 : 1.5;
     const leadHz = profile.rootHz * scale[noteDegree] * octaveMult;
-    const vibrato = isLofi || isRetro || isBridge ? Math.sin(2 * Math.PI * 5.2 * t) * 2.2 : 0;
-    const noteAttack = Math.min(1, stepTime / 0.02);
-    const noteDecay = Math.exp(-stepTime * (isDhol ? 8.2 : isLofi ? 3.0 : 4.6));
+    const vibrato = hasVibrato || isBridge ? fastSinNorm(5.2 * t) * 2.2 : 0;
+    const noteAttack = stepTime < 0.02 ? stepTime * 50 : 1;
+    const noteDecay = Math.exp(-stepTime * leadDecayRate);
+    const leadPhase = (leadHz + vibrato) * t;
     const harmonic = isDhol
-      ? Math.sin(2 * Math.PI * (leadHz * 2) * t) * 0.42
-      : Math.sin(2 * Math.PI * (leadHz * 1.5) * t) * (isChorus ? 0.28 : 0.16);
+      ? fastSinNorm(leadHz * 2 * t) * 0.42
+      : fastSinNorm(leadHz * 1.5 * t) * (isChorus ? 0.28 : 0.16);
 
-    // Sparse rest pattern in intro/outro for breathing room
-    const leadGate = isIntro && stepIndex % 4 === 3 ? 0.2 : isOutro ? 0.65 : 1;
+    const leadGate = isIntro && (stepIndex & 3) === 3 ? 0.2 : isOutro ? 0.65 : 1;
     const lead =
-      (Math.sin(2 * Math.PI * (leadHz + vibrato) * t) + harmonic) *
+      (fastSinNorm(leadPhase) + harmonic) *
       noteAttack *
       noteDecay *
       0.36 *
       leadGate;
 
-    // 3. Groove Bassline (drops out gently during intro & outro)
-    const bassHit = stepIndex % 2 === 0;
-    const bassEnv = bassHit ? Math.exp(-stepTime * (isWorkout ? 7 : 5)) : 0.18;
+    // 3. Groove Bassline
+    const bassHit = (stepIndex & 1) === 0;
+    const bassEnv = bassHit ? Math.exp(-stepTime * bassDecayRate) : 0.18;
     const bassPresence = isIntro ? 0.25 : isBridge ? 0.55 : isOutro ? 0.35 : 1;
     const bass =
-      Math.sin(2 * Math.PI * chordHz * 0.5 * t) *
-      bassEnv *
-      (isLofi ? 0.24 : 0.44) *
-      bassPresence;
+      fastSinNorm(chordPhase * 0.5) * bassEnv * bassAmp * bassPresence;
 
-    // 4. Percussion Layer (builds after Intro, peaks in Chorus, strips back in Bridge)
+    // 4. Percussion Layer
     let perc = 0;
-    const beatInBar = stepIndex % 8;
+    const beatInBar = stepIndex & 7;
     const percPresence = isIntro || isOutro ? 0.25 : isBridge ? 0.45 : isChorus ? 1.15 : 0.9;
 
     if (!isLofi) {
@@ -176,37 +198,34 @@ export function generateTrackWav(
       if (isKick && stepTime < 0.14) {
         const kickFreq = 115 * Math.exp(-stepTime * 28) + 42;
         perc +=
-          Math.sin(2 * Math.PI * kickFreq * stepTime) *
+          fastSinNorm(kickFreq * stepTime) *
           Math.exp(-stepTime * 18) *
           0.55 *
           percPresence;
       }
       if ((beatInBar === 2 || beatInBar === 6) && stepTime < 0.09) {
-        const tablaTone = Math.sin(2 * Math.PI * 240 * stepTime) * 0.25;
-        const crispNoise = ((Math.sin(i * 12.9898) * 43758.5453) % 1) * 0.2;
+        const tablaTone = fastSinNorm(240 * stepTime) * 0.25;
+        const crispNoise = ((fastSinNorm(i * 0.317) * 43758.5453) % 1) * 0.2;
         perc += (tablaTone + crispNoise) * Math.exp(-stepTime * 28) * percPresence;
       }
     } else if (stepPhase < 0.08) {
-      const brush = ((Math.sin(i * 78.233) * 43758.5453) % 1) * Math.exp(-stepTime * 45);
+      const brush = ((fastSinNorm(i * 0.78233) * 43758.5453) % 1) * Math.exp(-stepTime * 45);
       perc += brush * 0.14 * percPresence;
     }
 
-    // Smooth fade-in and musical outro fade-out
-    const fadeIn = Math.min(1, t / 0.6);
-    const fadeOut = Math.min(1, (clampedDuration - t) / 3.5);
+    const fadeIn = t < 0.6 ? t / 0.6 : 1;
+    const rem = clampedDuration - t;
+    const fadeOut = rem < 3.5 ? Math.max(0, rem / 3.5) : 1;
     const sectionLift = isChorus ? 1.06 : isBridge ? 0.88 : 1.0;
-    const masterGain =
-      fadeIn * fadeOut * sectionLift * (0.68 + profile.intensity * 0.2);
+    const masterGain = fadeIn * fadeOut * sectionLift * baseIntensity;
 
-    let sample = (pad + lead + bass + perc) * masterGain;
-    sample = Math.tanh(sample);
-
-    const int16 = Math.max(-32767, Math.min(32767, Math.round(sample * 32767)));
-    buffer.writeInt16LE(int16, 44 + i * 2);
+    const sample = fastTanh((pad + lead + bass + perc) * masterGain);
+    const int16 = Math.max(-32767, Math.min(32767, (sample * 32767) | 0));
+    pcmView.setInt16(i * 2, int16, true);
   }
 
   // Keep bounded cache of full-length tracks
-  if (wavCache.size >= 10) {
+  if (wavCache.size >= 24) {
     const firstKey = wavCache.keys().next().value;
     if (firstKey) wavCache.delete(firstKey);
   }

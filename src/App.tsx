@@ -24,7 +24,11 @@ import { GroovyAssistant } from './components/GroovyAssistant';
 import { HeaderMenu } from './components/HeaderMenu';
 import { MediaVaultView } from './components/MediaVaultView';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { PlayerBar, type RepeatMode } from './components/PlayerBar';
+import {
+  PlayerBar,
+  type PlayerBridgeHandle,
+  type RepeatMode,
+} from './components/PlayerBar';
 import { PlaylistCard } from './components/PlaylistCard';
 import { ProfileModal } from './components/ProfileModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -170,7 +174,7 @@ interface OverviewResponse {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('discover');
-  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string>('top-50-hindi');
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string>('trending-songs');
   const [regionFilter, setRegionFilter] = useState<RegionFilter>('All');
   const [languageFilter, setLanguageFilter] = useState<LanguageFilter>('All');
   const [playlistDirectAudioOnly, setPlaylistDirectAudioOnly] = useState(false);
@@ -263,6 +267,7 @@ export default function App() {
   const catalogVersionRef = useRef<number>(0);
   const syncedUidRef = useRef<string | null>(null);
   const applyingRemotePrefsRef = useRef(false);
+  const playerBridgeRef = useRef<PlayerBridgeHandle | null>(null);
 
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
@@ -1040,6 +1045,10 @@ export default function App() {
     ]
   );
 
+  const handleWarmTrack = useCallback((track: Track) => {
+    playerBridgeRef.current?.warmTrack(track);
+  }, []);
+
   const playTrackFromList = useCallback(
     (track: Track, list: Track[]) => {
       if (
@@ -1055,6 +1064,8 @@ export default function App() {
         setIsPlaying((prev) => !prev);
         return;
       }
+
+      playerBridgeRef.current?.immediatePlayTrack(track);
 
       if (list.length > 0) {
         setQueue(list.filter(isPlayableTrack));
@@ -1805,11 +1816,11 @@ export default function App() {
                       <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3 pt-1 sm:pt-2">
                         <button
                           type="button"
-                          onClick={() => quickPlayPlaylist('top-50-hindi')}
+                          onClick={() => quickPlayPlaylist('trending-songs')}
                           className="inline-flex h-11 items-center justify-center gap-2 px-5 sm:px-6 rounded-xl bg-gradient-to-r from-violet-600 to-blue-500 text-sm font-semibold text-white shadow-lg shadow-violet-950/60 hover:opacity-95 active:scale-[0.99] transition-all whitespace-nowrap shrink-0"
                         >
                           <Play className="w-4 h-4 fill-current" />
-                          Top Hindi Songs Playlist
+                          Trending Songs Playlist
                         </button>
 
                         <button
@@ -1895,7 +1906,7 @@ export default function App() {
                         </h2>
                         <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
                           {languageFilter === 'All'
-                            ? `${filteredPlaylists.length} curated playlists across ${tracks.length} tracks — Hindi, Punjabi, South, Bhakti & beyond.`
+                            ? `${filteredPlaylists.length} curated playlists across ${tracks.length} tracks — Trending, Hindi, Punjabi, South, Bhakti & beyond.`
                             : `Showing ${filteredPlaylists.length} vibes · ${totalMatchingLanguageTracks} songs in ${languageFilter}`}
                         </p>
                       </div>
@@ -2331,6 +2342,7 @@ export default function App() {
                               onPlayToggle={(t) =>
                                 playTrackFromList(t, activePlaylist.displayedTracks)
                               }
+                              onWarmTrack={handleWarmTrack}
                               onToggleFavorite={handleToggleFavorite}
                               onAddToPlaylist={handleAddToPlaylist}
                             />
@@ -2387,6 +2399,7 @@ export default function App() {
                   isPlaying={isPlaying}
                   favorites={activeFavorites}
                   onPlayTrack={playTrackFromList}
+                  onWarmTrack={handleWarmTrack}
                   onToggleFavorite={handleToggleFavorite}
                   onAddToPlaylist={handleAddToPlaylist}
                 />
@@ -2503,6 +2516,7 @@ export default function App() {
         onMutedChange={setMuted}
         onHookModeChange={setHookMode}
         onChangeCrossfadeSettings={setCrossfadeSettings}
+        bridgeRef={playerBridgeRef}
         onClosePlayer={() => {
           setIsPlaying(false);
           setStudioConsoleOpen(false);
