@@ -17,7 +17,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { COVER_ASSETS } from '../data/catalog';
-import { db, handleFirestoreError, OperationType } from '../firebase';
+import {
+  db,
+  handleFirestoreError,
+  isFirebaseConfigured,
+  OperationType,
+} from '../firebase';
 import {
   isServerSyncAvailable,
   toDirectAudiusStreamUrl,
@@ -341,6 +346,7 @@ export function subscribeLikedSongs(
   onData: (items: Track[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!isFirebaseConfigured || !db) return () => {};
   const safeUid = sanitizeFirestoreId(uid);
   const path = `users/${safeUid}/likedSongs`;
   const q = query(
@@ -426,6 +432,7 @@ export function subscribeRecentlyPlayed(
   onData: (items: Track[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!isFirebaseConfigured || !db) return () => {};
   const safeUid = sanitizeFirestoreId(uid);
   const path = `users/${safeUid}/recentlyPlayed`;
   const q = query(
@@ -488,6 +495,7 @@ export function subscribeUserPreferences(
   onData: (prefs: UserPreferencesRecord | null) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!isFirebaseConfigured || !db) return () => {};
   const safeUid = sanitizeFirestoreId(uid);
   const path = `users/${safeUid}/preferences/settings`;
   const ref = doc(db, 'users', safeUid, 'preferences', 'settings');
@@ -666,6 +674,7 @@ export function subscribePersonalPlaylists(
   onData: (playlists: PersonalPlaylistRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!isFirebaseConfigured || !db) return () => {};
   const safeUid = sanitizeFirestoreId(uid);
   const path = `users/${safeUid}/personalPlaylists`;
   const q = query(
@@ -706,6 +715,7 @@ export function subscribePersonalPlaylistTracks(
   onData: (tracks: Track[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!isFirebaseConfigured || !db) return () => {};
   const safeUid = sanitizeFirestoreId(uid);
   const safePid = sanitizeFirestoreId(playlistId);
   const path = `users/${safeUid}/personalPlaylists/${safePid}/tracks`;
@@ -938,6 +948,7 @@ export function subscribeSharedPlaylists(
   onData: (playlists: SharedPlaylistRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!isFirebaseConfigured || !db) return () => {};
   const path = 'sharedPlaylists';
   const q = query(collection(db, 'sharedPlaylists'), where('isShared', '==', true));
 
@@ -981,6 +992,7 @@ export function subscribeSharedPlaylistTracks(
   onData: (tracks: Track[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!isFirebaseConfigured || !db) return () => {};
   const safePid = sanitizeFirestoreId(playlistId);
   const path = `sharedPlaylists/${safePid}/sharedTracks`;
   const q = query(
@@ -1025,6 +1037,7 @@ export function subscribePlaylistContributors(
   onData: (contributors: PlaylistContributorRecord[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  if (!isFirebaseConfigured || !db) return () => {};
   const safePid = sanitizeFirestoreId(playlistId);
   const path = `sharedPlaylists/${safePid}/contributors`;
   const q = query(

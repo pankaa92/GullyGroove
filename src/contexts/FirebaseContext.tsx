@@ -13,7 +13,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { auth, googleProvider } from '../firebase';
+import { auth, googleProvider, isFirebaseConfigured } from '../firebase';
 import {
   ensureUserProfileAndDefaults,
   type UserProfileRecord,
@@ -64,6 +64,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setUser(null);
+      setProfile(null);
+      setIsAuthReady(true);
+      return;
+    }
+
     let cancelled = false;
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       if (cancelled) return;
@@ -111,6 +118,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signInWithGoogle = useCallback(async (): Promise<User | null> => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthError('Firebase sign-in is not configured in this build yet.');
+      return null;
+    }
     setAuthError(null);
     setAuthActionLoading(true);
     try {
@@ -125,6 +136,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOutUser = useCallback(async () => {
+    if (!isFirebaseConfigured || !auth) {
+      setProfile(null);
+      return;
+    }
     setAuthError(null);
     setAuthActionLoading(true);
     try {
