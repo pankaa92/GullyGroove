@@ -129,7 +129,7 @@ export default defineConfig(() => {
             if (fs.existsSync(outDir) && fs.existsSync(srcAssets)) {
               fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
             }
-            if (fs.existsSync(outDir)) {
+            if (fs.existsSync(outDir) && process.env.CF_PAGES !== '1') {
               fs.writeFileSync(path.join(outDir, '.nojekyll'), '');
               const indexFile = path.join(outDir, 'index.html');
               const notFoundFile = path.join(outDir, '404.html');
