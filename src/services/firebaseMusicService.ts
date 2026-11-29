@@ -877,7 +877,10 @@ export async function contributeTrackToSharedPlaylistInFirestore(
         subtitle: clampStr(playlistMeta.subtitle, 160, 'Shared Playlist'),
         description: clampStr(playlistMeta.description, 500, 'Shared GullyGroove playlist.'),
         mood: clampStr(playlistMeta.mood, 80, 'Curated & Shared'),
-        region: playlistMeta.region || 'Pan-India',
+        region:
+          playlistMeta.region === 'India' || playlistMeta.region === 'Global'
+            ? playlistMeta.region
+            : 'Pan-India',
         coverUrl: clampStr(playlistMeta.coverUrl, 1000, COVER_ASSETS.heroStage),
         ownerId: safeUid,
         ownerName: displayName,

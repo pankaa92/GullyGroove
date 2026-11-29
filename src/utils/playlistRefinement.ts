@@ -67,9 +67,15 @@ export function refineTrackPlaylistIds(track: Track): string[] {
   const isSlowMood =
     SLOW_MOOD_MISFIT_REGEX.test(`${title} ${genre}`) ||
     genre.toLowerCase() === 'love mashup';
+  const isCuratedTrack =
+    track.id.startsWith('gg-') ||
+    track.id.startsWith('bj-') ||
+    track.id.startsWith('yt-');
+
   if (isSlowMood && !isExplicitDjOrParty) {
     ids.delete('party-dj-hits');
     if (
+      !isCuratedTrack &&
       !isDevotionalTrack &&
       /\b(2\s*am|lofi|lo-fi|hurt|pain|heartbreak)\b/i.test(`${title} ${genre}`)
     ) {

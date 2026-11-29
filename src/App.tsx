@@ -52,6 +52,7 @@ import {
   recordTrackPlay,
   removeVaultTrack,
   savePrivateMyPlaylistIds,
+  toDirectAudiusStreamUrl,
 } from './services/clientCatalog';
 import {
   addTrackToPersonalPlaylistInFirestore,
@@ -439,6 +440,12 @@ export default function App() {
       source = new EventSource('/api/catalog/events');
       source.addEventListener('connected', handleVersionEvent);
       source.addEventListener('catalog-updated', handleVersionEvent);
+      source.onerror = () => {
+        if (!isServerSyncAvailable()) {
+          source?.close();
+          source = null;
+        }
+      };
     }
 
     const syncIfChanged = async () => {
@@ -678,24 +685,87 @@ export default function App() {
   );
 
   const allKnownTracks = useMemo(() => {
+    const serverAvailable = isServerSyncAvailable();
     const map = new Map<string, Track>();
-    for (const t of tracks) map.set(t.id, t);
-    for (const t of privateMyPlaylistTracks) if (!map.has(t.id)) map.set(t.id, t);
-    for (const list of Object.values(cloudSharedTracksByPlaylist)) {
-      for (const t of list) if (!map.has(t.id)) map.set(t.id, t);
+
+    const normalizeStream = (url: string) =>
+      !serverAvailable && url.startsWith('/api/audius/stream/')
+        ? toDirectAudiusStreamUrl(url)
+        : url;
+
+    const upsert = (track: Track, extraPlaylistIds: string[] = []) => {
+      const existing = map.get(track.id);
+      const mergedIds = Array.from(
+        new Set([
+          ...(existing?.playlistIds || []),
+          ...(track.playlistIds || []),
+          ...extraPlaylistIds,
+        ])
+      );
+      if (existing) {
+        map.set(track.id, {
+          ...existing,
+          streamUrl: normalizeStream(existing.streamUrl || track.streamUrl || ''),
+          playlistIds: mergedIds,
+        });
+      } else {
+        map.set(track.id, {
+          ...track,
+          streamUrl: normalizeStream(track.streamUrl || ''),
+          playlistIds: mergedIds,
+        });
+      }
+    };
+
+    for (const t of tracks) {
+      upsert(
+        t,
+        !user && (favorites.has(t.id) || privateMyPlaylistIds.has(t.id))
+          ? [PRIVATE_PLAYLIST_ID]
+          : []
+      );
     }
-    for (const list of Object.values(cloudPersonalTracksByPlaylist)) {
-      for (const t of list) if (!map.has(t.id)) map.set(t.id, t);
+    for (const [pid, list] of Object.entries(cloudSharedTracksByPlaylist)) {
+      if (isPrivatePlaylistId(pid)) continue;
+      for (const t of list) {
+        upsert(t, [pid]);
+      }
     }
-    for (const t of cloudLikedTracks) if (!map.has(t.id)) map.set(t.id, t);
+    if (user) {
+      for (const [pid, list] of Object.entries(cloudPersonalTracksByPlaylist)) {
+        if (!isPrivatePlaylistId(pid)) continue;
+        for (const t of list) {
+          upsert(t, [pid]);
+        }
+      }
+      for (const t of cloudLikedTracks) {
+        upsert(t, [PRIVATE_PLAYLIST_ID]);
+      }
+    } else {
+      for (const t of privateMyPlaylistTracks) {
+        upsert(t, [PRIVATE_PLAYLIST_ID]);
+      }
+    }
+
     return Array.from(map.values());
   }, [
     tracks,
+    user,
+    favorites,
+    privateMyPlaylistIds,
     privateMyPlaylistTracks,
     cloudSharedTracksByPlaylist,
     cloudPersonalTracksByPlaylist,
     cloudLikedTracks,
   ]);
+
+  const allKnownTrackById = useMemo(() => {
+    const map = new Map<string, Track>();
+    for (const t of allKnownTracks) {
+      map.set(t.id, t);
+    }
+    return map;
+  }, [allKnownTracks]);
 
   const mergedPlaylists = useMemo<PlaylistWithStats[]>(() => {
     const map = new Map<string, PlaylistWithStats>();
@@ -824,9 +894,18 @@ export default function App() {
       }
 
       // Shared playlist path
+      const cleanSharedTrack: Track | undefined = targetTrack
+        ? {
+            ...targetTrack,
+            playlistIds: (targetTrack.playlistIds || []).filter(
+              (pid) => !isPrivatePlaylistId(pid)
+            ),
+          }
+        : undefined;
+
       let firestoreSynced = false;
       let firestoreFailed = false;
-      if (user && targetTrack) {
+      if (user && cleanSharedTrack) {
         const sharedMeta = cloudSharedPlaylists.find((p) => p.id === playlistId);
         if (
           sharedMeta &&
@@ -850,12 +929,13 @@ export default function App() {
               description: 'Shared GullyGroove playlist',
               mood: 'Shared Mix',
               region: 'Pan-India',
-              coverUrl: targetTrack.coverUrl || COVER_ASSETS.heroStage,
+              coverUrl: cleanSharedTrack.coverUrl || COVER_ASSETS.heroStage,
             },
-            targetTrack
+            cleanSharedTrack
           );
           firestoreSynced = true;
-        } catch {
+        } catch (err) {
+          console.warn('Firestore shared playlist contribution failed:', err);
           firestoreFailed = true;
         }
       }
@@ -863,7 +943,7 @@ export default function App() {
       const data = await assignTrackToPlaylist(
         playlistId,
         trackId,
-        targetTrack,
+        cleanSharedTrack,
         tracks,
         targetPlaylist
       );
@@ -881,13 +961,21 @@ export default function App() {
         if (data.facets) setFacets(data.facets);
       }
 
-      const resolvedTrack = data?.track || targetTrack;
-      if (data || firestoreSynced) {
+      const resolvedTrack = data?.track || cleanSharedTrack;
+      const serverSynced = Boolean(data && isServerSyncAvailable());
+      if (firestoreSynced || serverSynced) {
         showCatalogNotice(
           firestoreFailed
             ? `"${resolvedTrack?.title || 'Track'}" added to ${targetTitle} on server (cloud sync warning).`
             : `"${resolvedTrack?.title || 'Track'}" added to ${targetTitle} — shared with all users.`,
           'shared'
+        );
+      } else if (data) {
+        showCatalogNotice(
+          firestoreFailed
+            ? `"${resolvedTrack?.title || 'Track'}" saved to ${targetTitle} in this browser (cloud sync failed).`
+            : `"${resolvedTrack?.title || 'Track'}" saved to ${targetTitle} in this browser. Sign in with Google to share live with all users.`,
+          firestoreFailed ? 'private' : 'shared'
         );
       } else {
         showCatalogNotice(
@@ -1080,6 +1168,18 @@ export default function App() {
 
   const getPlaylistTracks = useCallback(
     (playlistId: string) => {
+      const enrich = (list: Track[]) =>
+        list.map((t) => {
+          const live = allKnownTrackById.get(t.id);
+          return live
+            ? {
+                ...t,
+                streamUrl: live.streamUrl || t.streamUrl,
+                playlistIds: live.playlistIds,
+              }
+            : t;
+        });
+
       if (isPrivatePlaylistId(playlistId)) {
         if (playlistId === PRIVATE_PLAYLIST_ID) {
           const merged = new Map<string, Track>();
@@ -1106,9 +1206,9 @@ export default function App() {
               }
             }
           }
-          return Array.from(merged.values());
+          return enrich(Array.from(merged.values()));
         }
-        return cloudPersonalTracksByPlaylist[playlistId] || [];
+        return enrich(cloudPersonalTracksByPlaylist[playlistId] || []);
       }
 
       const merged = new Map<string, Track>();
@@ -1120,9 +1220,10 @@ export default function App() {
           merged.set(t.id, t);
         }
       }
-      return Array.from(merged.values());
+      return enrich(Array.from(merged.values()));
     },
     [
+      allKnownTrackById,
       user,
       tracks,
       favorites,
@@ -1234,30 +1335,37 @@ export default function App() {
       catalogVersionRef.current = Math.max(catalogVersionRef.current, data.version);
     }
 
+    let firestoreSynced = false;
     if (user) {
-      const targetMeta = mergedPlaylists.find((p) => p.id === input.playlistId);
-      await contributeTrackToSharedPlaylistInFirestore(
-        user,
-        targetMeta || {
-          id: input.playlistId || 'top-50-hindi',
-          title: 'Shared Playlist',
-          subtitle: 'Shared Playlist',
-          description: 'Shared GullyGroove playlist',
-          mood: 'Shared Mix',
-          region: 'Pan-India',
-          coverUrl: data.track.coverUrl || COVER_ASSETS.heroStage,
-        },
-        data.track
-      ).catch(() => {
-        // Keep Express catalog update even if Firestore offline
-      });
+      const targetPid = input.playlistId || 'top-50-hindi';
+      const targetMeta = mergedPlaylists.find((p) => p.id === targetPid);
+      try {
+        await contributeTrackToSharedPlaylistInFirestore(
+          user,
+          targetMeta || {
+            id: targetPid,
+            title: 'Shared Playlist',
+            subtitle: 'Shared Playlist',
+            description: 'Shared GullyGroove playlist',
+            mood: 'Shared Mix',
+            region: 'Pan-India',
+            coverUrl: data.track.coverUrl || COVER_ASSETS.heroStage,
+          },
+          data.track
+        );
+        firestoreSynced = true;
+      } catch (err) {
+        console.warn('Firestore shared vault contribution failed:', err);
+      }
     }
 
     setTracks((prev) => [data.track, ...prev]);
     if (data.playlists) setPlaylists(data.playlists);
     if (data.facets) setFacets(data.facets);
     showCatalogNotice(
-      `"${data.track.title}" published to shared GullyGroove catalog.`,
+      firestoreSynced || isServerSyncAvailable()
+        ? `"${data.track.title}" published to shared GullyGroove catalog.`
+        : `"${data.track.title}" saved in this browser. Sign in with Google to share live with all users.`,
       'shared'
     );
   };
@@ -1387,16 +1495,10 @@ export default function App() {
     languageFilter,
   ]);
 
-  const vaultTracks = useMemo(() => {
-    const map = new Map<string, Track>();
-    for (const t of privateMyPlaylistTracks) {
-      if (t.isUserAdded) map.set(t.id, t);
-    }
-    for (const t of tracks) {
-      if (t.isUserAdded) map.set(t.id, t);
-    }
-    return Array.from(map.values());
-  }, [privateMyPlaylistTracks, tracks]);
+  const vaultTracks = useMemo(
+    () => allKnownTracks.filter((t) => Boolean(t.isUserAdded)),
+    [allKnownTracks]
+  );
   const studioTracks = useMemo(() => tracks.filter((t) => !t.isUserAdded), [tracks]);
 
   const topBreadcrumb =

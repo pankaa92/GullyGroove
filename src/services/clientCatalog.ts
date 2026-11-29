@@ -343,7 +343,7 @@ async function searchAudiusClient(query: string, limit = 10): Promise<Track[]> {
     return (json.data || [])
       .filter((item) => item.id && item.title && Math.round(item.duration || 0) > 30)
       .map((item) => ({
-        id: `audius-${item.id}`,
+        id: `aud-${item.id}`,
         title: item.title || 'Untitled Track',
         artist: item.user?.name || 'Independent Artist',
         album: 'Audius Open Catalog',

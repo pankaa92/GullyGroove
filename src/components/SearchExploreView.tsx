@@ -99,6 +99,11 @@ export function SearchExploreView({
     const map = new Map<string, Track>();
     for (const t of allTracks) {
       map.set(t.id, t);
+      if (t.id.startsWith('aud-')) {
+        map.set(`audius-${t.id.slice(4)}`, t);
+      } else if (t.id.startsWith('audius-')) {
+        map.set(`aud-${t.id.slice(7)}`, t);
+      }
     }
     return map;
   }, [allTracks]);

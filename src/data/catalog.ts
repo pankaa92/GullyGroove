@@ -3634,6 +3634,54 @@ const BASE_CURATED_TRACKS: Track[] = [
     playlistIds: ['saloon-playlist'],
     plays: 1850000,
   },
+  {
+    id: 'yt-0R8hatk37ac',
+    title: 'Dard Dilo Ke',
+    artist: 'Mohammed Irfan · Himesh Reshammiya',
+    album: 'The Xpose',
+    genre: 'Bollywood Sad & Soul',
+    language: 'Hindi',
+    durationSec: 279,
+    bpm: 84,
+    year: 2014,
+    coverUrl: 'https://i.ytimg.com/vi/0R8hatk37ac/hqdefault.jpg',
+    providerId: 'youtube-data',
+    providerName: 'YouTube Official Embed',
+    licenseType: 'Metadata & Official Embed',
+    licenseSummary:
+      'Plays directly via the official YouTube embedded player, respecting YouTube playback policies.',
+    playbackRights: 'embed-only',
+    streamUrl: '',
+    embedId: '0R8hatk37ac',
+    externalUrl: 'https://www.youtube.com/watch?v=0R8hatk37ac',
+    attribution: 'Official YouTube Channel: T-Series',
+    playlistIds: ['2am-playlist', 'sab-chalega'],
+    plays: 24500000,
+  },
+  {
+    id: 'yt-8ZLFwzPPk7Q',
+    title: 'Saiyaara',
+    artist: 'Mohit Chauhan · Tarannum Malik Jain · Sohail Sen',
+    album: 'Ek Tha Tiger',
+    genre: 'Bollywood Sufi & Soul',
+    language: 'Hindi',
+    durationSec: 253,
+    bpm: 86,
+    year: 2012,
+    coverUrl: 'https://i.ytimg.com/vi/8ZLFwzPPk7Q/hqdefault.jpg',
+    providerId: 'youtube-data',
+    providerName: 'YouTube Official Embed',
+    licenseType: 'Metadata & Official Embed',
+    licenseSummary:
+      'Plays directly via the official YouTube embedded player, respecting YouTube playback policies.',
+    playbackRights: 'embed-only',
+    streamUrl: '',
+    embedId: '8ZLFwzPPk7Q',
+    externalUrl: 'https://www.youtube.com/watch?v=8ZLFwzPPk7Q',
+    attribution: 'Official YouTube Channel: YRF',
+    playlistIds: ['2am-playlist', 'sab-chalega'],
+    plays: 28900000,
+  },
 ];
 
 const BAJAO_CATEGORY_TO_PLAYLIST: Record<string, string> = {
@@ -3887,17 +3935,33 @@ function buildInitialTracks(): Track[] {
     'yt-00DvaPstcpo',
   ]);
 
-  const twoAmExcludeIds = new Set([
-    'bj-ek-pal-ka-jeena',
-    'bj-matargashti',
-    'bj-ilahi',
-    'bj-socha-hai',
-    'bj-khuda-jaane',
-    'bj-pehli-nazar-mein',
-    'yt-vCtWWUwzNiE',
-    'gg-07',
-    'bj-inkem-inkem',
-    'bj-rock-on-title',
+  const twoAmKeepIds = new Set([
+    'bj-mann-bharryaa-20',
+    'bj-everybody-hurts',
+    'bj-kya-loge-tum',
+    'bj-roke-na-ruke-naina',
+    'yt-zZAZqtiNe_g',
+    'bj-rahat-fateh-ali-khan',
+    'yt-G7iGPI_JCoE',
+    'yt-0G2VxhV_gXM',
+    'gg-31',
+    'gg-40',
+    'bj-channa-mereya',
+    'bj-apna-bana-le',
+    'yt-c2yuOHGqXEo',
+    'yt-Xl6s1o3GIaE',
+    'yt-cX-OBcH3MAw',
+    'yt-axs1mSyliDU',
+    'yt-1Vns6GKPt38',
+    'bj-bulleya',
+    'yt-D_J4cGrygxg',
+    'gg-05',
+    'yt-SIzQ0rfptvs',
+    'bj-filhall',
+    'bj-soch-na-sake',
+    'yt-Oa4rNXtYE5Q',
+    'yt-0R8hatk37ac',
+    'yt-8ZLFwzPPk7Q',
   ]);
 
   for (const track of tracks) {
@@ -3914,10 +3978,14 @@ function buildInitialTracks(): Track[] {
       }
     }
 
-    if (twoAmExcludeIds.has(track.id) && ids.includes('2am-playlist')) {
+    if (twoAmKeepIds.has(track.id)) {
+      if (!ids.includes('2am-playlist')) {
+        ids = [...ids, '2am-playlist'];
+      }
+    } else if (ids.includes('2am-playlist')) {
       ids = ids.filter((id) => id !== '2am-playlist');
-      if (ids.length === 0) {
-        ids = ['sab-chalega'];
+      if (!ids.includes('sab-chalega')) {
+        ids = [...ids, 'sab-chalega'];
       }
     }
 

@@ -515,7 +515,7 @@ service cloud.firestore {
 
     // Shared community & curated playlists (readable by guests & signed-in users, no PII)
     match /sharedPlaylists/{playlistId} {
-      allow get: if isValidId(playlistId) && existing().isShared == true;
+      allow get: if isValidId(playlistId) && (resource == null || existing().isShared == true);
       allow list: if existing().isShared == true;
       allow create: if isVerifiedUser()
         && isValidId(playlistId)
@@ -546,8 +546,13 @@ service cloud.firestore {
       match /sharedTracks/{trackId} {
         allow get: if isValidId(playlistId)
           && isValidId(trackId)
-          && existing().isShared == true
-          && get(/databases/$(database)/documents/sharedPlaylists/$(playlistId)).data.isShared == true;
+          && (
+            resource == null
+            || (
+              existing().isShared == true
+              && get(/databases/$(database)/documents/sharedPlaylists/$(playlistId)).data.isShared == true
+            )
+          );
         allow list: if existing().isShared == true;
         allow create: if isVerifiedUser()
           && isValidId(playlistId)
@@ -574,8 +579,13 @@ service cloud.firestore {
       match /contributors/{contributorUid} {
         allow get: if isValidId(playlistId)
           && isValidId(contributorUid)
-          && existing().isShared == true
-          && get(/databases/$(database)/documents/sharedPlaylists/$(playlistId)).data.isShared == true;
+          && (
+            resource == null
+            || (
+              existing().isShared == true
+              && get(/databases/$(database)/documents/sharedPlaylists/$(playlistId)).data.isShared == true
+            )
+          );
         allow list: if existing().isShared == true;
         allow create: if isVerifiedUser()
           && isValidId(playlistId)
