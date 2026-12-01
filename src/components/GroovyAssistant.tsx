@@ -196,7 +196,6 @@ export function GroovyAssistant({
   );
   const [textCommand, setTextCommand] = useState('');
   const [micError, setMicError] = useState<string | null>(null);
-  const [welcomeAudioPending, setWelcomeAudioPending] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
 
   const speechSupported = Boolean(getSpeechRecognitionCtor());
@@ -216,7 +215,6 @@ export function GroovyAssistant({
   const startDelayTimerRef = useRef<number | null>(null);
   const armedTimerRef = useRef<number | null>(null);
   const interimFinalizeTimerRef = useRef<number | null>(null);
-  const welcomeAutoCloseTimerRef = useRef<number | null>(null);
   const latestInterimAltsRef = useRef<string[]>([]);
   const standbyStartedAtRef = useRef(0);
   const lastStandbyActivityAtRef = useRef(0);
@@ -224,7 +222,6 @@ export function GroovyAssistant({
   const lastCommandSigRef = useRef<{ sig: string; at: number }>({ sig: '', at: 0 });
   const permissionDeniedRef = useRef(false);
   const greetingActiveRef = useRef(false);
-  const welcomeTextRef = useRef('');
   const recentTurnsRef = useRef<Array<{ user: string; assistant: string }>>([]);
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
@@ -322,13 +319,6 @@ export function GroovyAssistant({
     }
   }, []);
 
-  const clearWelcomeAutoClose = useCallback(() => {
-    if (welcomeAutoCloseTimerRef.current !== null) {
-      window.clearTimeout(welcomeAutoCloseTimerRef.current);
-      welcomeAutoCloseTimerRef.current = null;
-    }
-  }, []);
-
   const replyWithVoice = useCallback(
     (
       message: string,
@@ -339,8 +329,6 @@ export function GroovyAssistant({
         userQuery?: string;
       }
     ) => {
-      clearWelcomeAutoClose();
-      setWelcomeAudioPending(false);
       setIsThinking(false);
       setGroovyReply(message);
       if (options?.userQuery) {
@@ -386,7 +374,7 @@ export function GroovyAssistant({
         },
       });
     },
-    [clearWelcomeAutoClose, resumeMusicIfNeeded]
+    [resumeMusicIfNeeded]
   );
 
   const armListeningWindow = useCallback(
@@ -546,8 +534,6 @@ export function GroovyAssistant({
   const executeGroovyCommand = useCallback(
     async (rawText: string, alternatives?: string[]) => {
       greetingActiveRef.current = false;
-      clearWelcomeAutoClose();
-      setWelcomeAudioPending(false);
       const candidateList =
         alternatives && alternatives.length > 0 ? alternatives : [rawText];
       const state = latestRef.current;
@@ -1117,7 +1103,6 @@ export function GroovyAssistant({
     },
     [
       armListeningWindow,
-      clearWelcomeAutoClose,
       executeSearchAndPlay,
       playSimilarTracks,
       playSurpriseTrack,
@@ -1549,124 +1534,10 @@ export function GroovyAssistant({
       document.removeEventListener('visibilitychange', onVisibility);
       stopRecognition();
       if (armedTimerRef.current) window.clearTimeout(armedTimerRef.current);
-      clearWelcomeAutoClose();
     };
-  }, [clearWelcomeAutoClose, startRecognition, stopRecognition]);
-
-  const speakWelcomeGreeting = useCallback(
-    (greetingText: string) => {
-      if (!latestRef.current.voiceRepliesEnabled) {
-        setWelcomeAudioPending(false);
-        return;
-      }
-      setWelcomeAudioPending(false);
-      isSpeakingRef.current = true;
-      speakGroovyReply(greetingText, {
-        onStart: () => {
-          if (isSpeakingRef.current) {
-            setPhase('speaking');
-          }
-        },
-        onEnd: () => {
-          window.setTimeout(() => {
-            isSpeakingRef.current = false;
-            greetingActiveRef.current = false;
-            setPhase(handsFreeWakeRef.current ? 'standby' : 'idle');
-          }, 40);
-        },
-        onBlocked: () => {
-          isSpeakingRef.current = false;
-          setWelcomeAudioPending(true);
-          setPhase(handsFreeWakeRef.current ? 'standby' : 'idle');
-        },
-      });
-    },
-    []
-  );
-
-  // First-time open welcome greeting (auto-speaks when allowed or unlocks on first interaction)
-  useEffect(() => {
-    if (typeof window === 'undefined' || !groovyVoiceTips) return;
-    try {
-      if (sessionStorage.getItem(WELCOME_SESSION_KEY) === '1') return;
-    } catch {
-      // ignore storage errors
-    }
-
-    const openTimer = window.setTimeout(() => {
-      try {
-        if (sessionStorage.getItem(WELCOME_SESSION_KEY) === '1') return;
-        sessionStorage.setItem(WELCOME_SESSION_KEY, '1');
-      } catch {
-        // ignore
-      }
-
-      if (
-        !latestRef.current.groovyVoiceTips ||
-        latestRef.current.isPlaying ||
-        latestRef.current.currentTrack ||
-        panelOpenRef.current ||
-        activeListeningRef.current
-      ) {
-        return;
-      }
-
-      const greeting = buildGroovyWelcomeGreeting();
-      welcomeTextRef.current = greeting;
-      greetingActiveRef.current = true;
-      panelOpenRef.current = true;
-      setPanelOpen(true);
-      setGroovyReply(greeting);
-      speakWelcomeGreeting(greeting);
-
-      clearWelcomeAutoClose();
-      welcomeAutoCloseTimerRef.current = window.setTimeout(() => {
-        if (
-          greetingActiveRef.current &&
-          !isSpeakingRef.current &&
-          !activeListeningRef.current &&
-          panelOpenRef.current
-        ) {
-          greetingActiveRef.current = false;
-          setWelcomeAudioPending(false);
-          panelOpenRef.current = false;
-          setPanelOpen(false);
-        }
-      }, 14000);
-    }, 850);
-
-    return () => {
-      window.clearTimeout(openTimer);
-    };
-  }, [clearWelcomeAutoClose, groovyVoiceTips, speakWelcomeGreeting]);
-
-  // If browser blocked unprompted autoplay on initial mount, speak greeting cleanly on first tap/keypress
-  useEffect(() => {
-    if (!welcomeAudioPending || typeof window === 'undefined') return;
-
-    const handleFirstUnlock = (event: Event) => {
-      if (!greetingActiveRef.current || !welcomeTextRef.current) return;
-      const target = event.target as HTMLElement | null;
-      if (target?.closest('[data-groovy-no-welcome="true"]')) return;
-      if (latestRef.current.isPlaying || activeListeningRef.current) {
-        setWelcomeAudioPending(false);
-        return;
-      }
-      clearWelcomeAutoClose();
-      speakWelcomeGreeting(welcomeTextRef.current);
-    };
-
-    window.addEventListener('pointerdown', handleFirstUnlock, { capture: true, once: true });
-    window.addEventListener('keydown', handleFirstUnlock, { capture: true, once: true });
-    return () => {
-      window.removeEventListener('pointerdown', handleFirstUnlock, { capture: true });
-      window.removeEventListener('keydown', handleFirstUnlock, { capture: true });
-    };
-  }, [clearWelcomeAutoClose, speakWelcomeGreeting, welcomeAudioPending]);
+  }, [startRecognition, stopRecognition]);
 
   const handleFloatingMicClick = useCallback(() => {
-    clearWelcomeAutoClose();
-    setWelcomeAudioPending(false);
     if (phase === 'listening') {
       armedUntilRef.current = 0;
       if (armedTimerRef.current) window.clearTimeout(armedTimerRef.current);
@@ -1679,6 +1550,19 @@ export function GroovyAssistant({
       return;
     }
 
+    // Check if this is the user's very first manual activation of Groovy this session
+    let shouldPlayFirstWelcome = false;
+    if (latestRef.current.groovyVoiceTips && !panelOpenRef.current && !isSpeakingRef.current) {
+      try {
+        if (sessionStorage.getItem(WELCOME_SESSION_KEY) !== '1') {
+          sessionStorage.setItem(WELCOME_SESSION_KEY, '1');
+          shouldPlayFirstWelcome = true;
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
     if (isSpeakingRef.current) {
       greetingActiveRef.current = false;
       stopGroovySpeech();
@@ -1689,6 +1573,53 @@ export function GroovyAssistant({
     setPanelOpen(true);
     setMicError(null);
 
+    if (shouldPlayFirstWelcome) {
+      const greeting = buildGroovyWelcomeGreeting();
+      setGroovyReply(greeting);
+
+      if (latestRef.current.voiceRepliesEnabled) {
+        pauseMusicTemporarily();
+        greetingActiveRef.current = true;
+        isSpeakingRef.current = true;
+
+        const finishGreetingIntoMic = () => {
+          const wasGreeting = greetingActiveRef.current;
+          isSpeakingRef.current = false;
+          greetingActiveRef.current = false;
+          if (!wasGreeting) return;
+
+          if (panelOpenRef.current && speechSupported) {
+            startRecognition('one-shot');
+          } else {
+            resumeMusicIfNeeded();
+            setPhase(handsFreeWakeRef.current ? 'standby' : 'idle');
+          }
+        };
+
+        speakGroovyReply(greeting, {
+          onStart: () => {
+            if (isSpeakingRef.current) {
+              setPhase('speaking');
+            }
+          },
+          onEnd: () => {
+            window.setTimeout(finishGreetingIntoMic, 60);
+          },
+          onBlocked: finishGreetingIntoMic,
+        });
+        return;
+      }
+
+      if (speechSupported) {
+        startRecognition('one-shot');
+      } else {
+        setMicError(
+          'Voice input is unavailable in this browser. Type your command below for Groovy!'
+        );
+      }
+      return;
+    }
+
     if (speechSupported) {
       setGroovyReply('Listening... Say e.g. "Play Arijit songs" or "More like this".');
       startRecognition('one-shot');
@@ -1698,7 +1629,7 @@ export function GroovyAssistant({
       );
     }
   }, [
-    clearWelcomeAutoClose,
+    pauseMusicTemporarily,
     phase,
     resumeMusicIfNeeded,
     speechSupported,
@@ -1719,7 +1650,6 @@ export function GroovyAssistant({
   }, [handleFloatingMicClick]);
 
   const handleToggleHandsFreeWake = () => {
-    clearWelcomeAutoClose();
     if (!speechSupported) {
       setMicError(
         'Hands-free wake word requires Chrome, Edge, or Android browser speech support.'
@@ -1745,8 +1675,6 @@ export function GroovyAssistant({
   };
 
   const handleClosePanel = () => {
-    clearWelcomeAutoClose();
-    setWelcomeAudioPending(false);
     if (greetingActiveRef.current || isSpeakingRef.current) {
       greetingActiveRef.current = false;
       stopGroovySpeech();
@@ -1770,7 +1698,6 @@ export function GroovyAssistant({
 
   const handleTextSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    clearWelcomeAutoClose();
     const cmd = textCommand.trim();
     if (!cmd) return;
     setTextCommand('');
@@ -1803,7 +1730,6 @@ export function GroovyAssistant({
         <div
           role="dialog"
           aria-label="Groovy Voice Assistant"
-          onPointerDown={clearWelcomeAutoClose}
           className="pointer-events-auto w-[min(calc(100vw-1.5rem),304px)] rounded-2xl bg-[#11111B]/95 backdrop-blur-2xl border border-violet-500/35 shadow-[0_20px_56px_-14px_rgba(124,58,237,0.6)] overflow-hidden"
         >
           {/* Header */}
@@ -1868,7 +1794,6 @@ export function GroovyAssistant({
               <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
-                  data-groovy-no-welcome="true"
                   onClick={() => setVoiceRepliesEnabled((prev) => !prev)}
                   aria-label={voiceRepliesEnabled ? 'Mute Groovy voice replies' : 'Enable Groovy voice replies'}
                   title={voiceRepliesEnabled ? 'Voice replies: On' : 'Voice replies: Off'}
@@ -1882,7 +1807,6 @@ export function GroovyAssistant({
                 </button>
                 <button
                   type="button"
-                  data-groovy-no-welcome="true"
                   onClick={handleClosePanel}
                   aria-label="Minimize Groovy assistant"
                   className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
@@ -1949,18 +1873,6 @@ export function GroovyAssistant({
                 {groovyReply}
               </p>
 
-              {welcomeAudioPending && welcomeTextRef.current ? (
-                <button
-                  type="button"
-                  data-groovy-no-welcome="true"
-                  onClick={() => speakWelcomeGreeting(welcomeTextRef.current)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 px-2 py-1 text-[10px] font-medium text-violet-200 transition-colors"
-                >
-                  <Volume2 className="w-3 h-3 text-violet-300" />
-                  Tap to hear Groovy&apos;s welcome
-                </button>
-              ) : null}
-
               {micError ? (
                 <p className="text-[10px] text-amber-300 pt-0.5">{micError}</p>
               ) : null}
@@ -1986,7 +1898,6 @@ export function GroovyAssistant({
                 type="text"
                 value={textCommand}
                 onChange={(e) => setTextCommand(e.target.value)}
-                onFocus={clearWelcomeAutoClose}
                 placeholder='Ask Groovy (e.g. "More like this")...'
                 aria-label="Type a command for Groovy"
                 className="flex-1 h-8 rounded-xl bg-[#090910] border border-white/10 px-2.5 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
@@ -2000,7 +1911,6 @@ export function GroovyAssistant({
               </button>
               <button
                 type="button"
-                data-groovy-no-welcome="true"
                 onClick={handleFloatingMicClick}
                 aria-label={isListeningNow ? 'Stop listening' : 'Tap to speak to Groovy'}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white transition-all ${
@@ -2023,7 +1933,6 @@ export function GroovyAssistant({
       {/* Floating Bottom-Right Cute Groovy Avatar Button */}
       <button
         type="button"
-        data-groovy-no-welcome="true"
         onClick={handleFloatingMicClick}
         aria-label="Ask Groovy voice assistant"
         title='Tap to talk to Groovy (auto-pauses music) · Alt+G'
