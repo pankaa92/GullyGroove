@@ -12,7 +12,6 @@ import {
   Search,
   Shuffle,
   Trash2,
-  Users,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AboutModal } from './components/AboutModal';
@@ -71,7 +70,6 @@ import {
   subscribeLikedSongs,
   subscribePersonalPlaylists,
   subscribePersonalPlaylistTracks,
-  subscribePlaylistContributors,
   subscribeRecentlyPlayed,
   subscribeSharedPlaylists,
   subscribeSharedPlaylistTracks,
@@ -79,7 +77,6 @@ import {
   syncGuestStateToFirestore,
   updateSharedPlaylistPermissionsInFirestore,
   type PersonalPlaylistRecord,
-  type PlaylistContributorRecord,
   type SharedPlaylistRecord,
 } from './services/firebaseMusicService';
 import type {
@@ -259,9 +256,6 @@ export default function App() {
   const [cloudSharedTracksByPlaylist, setCloudSharedTracksByPlaylist] = useState<
     Record<string, Track[]>
   >({});
-  const [activePlaylistContributors, setActivePlaylistContributors] = useState<
-    PlaylistContributorRecord[]
-  >([]);
 
   const lastSilentSyncRef = useRef<number>(0);
   const catalogVersionRef = useRef<number>(0);
@@ -547,24 +541,6 @@ export default function App() {
       for (const unsub of unsubs) unsub();
     };
   }, [cloudSharedPlaylists]);
-
-  // Subscribe to contributors for the currently open shared playlist
-  useEffect(() => {
-    if (
-      activeTab !== 'playlist-detail' ||
-      !selectedPlaylistId ||
-      isPrivatePlaylistId(selectedPlaylistId)
-    ) {
-      setActivePlaylistContributors([]);
-      return;
-    }
-    const unsub = subscribePlaylistContributors(
-      selectedPlaylistId,
-      (items) => setActivePlaylistContributors(items),
-      () => setActivePlaylistContributors([])
-    );
-    return () => unsub();
-  }, [activeTab, selectedPlaylistId]);
 
   // Subscribe to authenticated user's private Firestore data
   useEffect(() => {
@@ -1511,6 +1487,16 @@ export default function App() {
     [allKnownTracks]
   );
   const studioTracks = useMemo(() => tracks.filter((t) => !t.isUserAdded), [tracks]);
+  const sharedPlaylistMetaById = useMemo(() => {
+    const map: Record<string, { ownerId: string; allowContributions: boolean }> = {};
+    for (const pl of cloudSharedPlaylists) {
+      map[pl.id] = {
+        ownerId: pl.ownerId,
+        allowContributions: pl.allowContributions,
+      };
+    }
+    return map;
+  }, [cloudSharedPlaylists]);
 
   const topBreadcrumb =
     activeTab === 'discover'
@@ -1696,17 +1682,17 @@ export default function App() {
             </button>
           </nav>
 
-          {/* Zone 3: Compact Request Song + Top-Right Menu */}
+          {/* Zone 3: Compact Add Song + Top-Right Menu */}
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setRequestModalOpen(true)}
-              aria-label="Request a song"
-              title="Request a missing song"
+              aria-label="Add a song"
+              title="Add a song"
               className="inline-flex h-7 items-center gap-1 px-2.5 rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600/90 to-blue-500 border border-violet-300/35 text-[11px] font-semibold tracking-tight text-white shadow-[0_3px_12px_-2px_rgba(124,58,237,0.65)] hover:brightness-110 active:scale-[0.97] transform-gpu transition-all whitespace-nowrap shrink-0"
             >
               <Music2 className="w-3 h-3 text-violet-100 shrink-0" />
-              <span>Request Song</span>
+              <span>Add Song</span>
             </button>
             <HeaderMenu
               theme={theme}
@@ -1738,12 +1724,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => setRequestModalOpen(true)}
-              aria-label="Request a song"
-              title="Request a missing song"
+              aria-label="Add a song"
+              title="Add a song"
               className="inline-flex h-6 sm:h-7 items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 rounded-full bg-gradient-to-r from-violet-600 via-fuchsia-600/90 to-blue-500 border border-violet-300/35 text-[9.5px] sm:text-[10.5px] font-semibold tracking-tight text-white shadow-[0_3px_10px_-2px_rgba(124,58,237,0.65)] hover:brightness-110 active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
             >
               <Music2 className="w-2.5 h-2.5 text-violet-100 shrink-0" />
-              <span>Request Song</span>
+              <span>Add Song</span>
             </button>
             <HeaderMenu
               theme={theme}
@@ -2122,37 +2108,11 @@ export default function App() {
                             </button>
                           ) : null}
                         </div>
-                      ) : activePlaylistContributors.length > 0 ||
-                        cloudSharedPlaylists.some(
-                          (p) =>
-                            p.id === activePlaylist.playlist?.id && p.ownerId === user?.uid
-                        ) ? (
+                      ) : cloudSharedPlaylists.some(
+                        (p) =>
+                          p.id === activePlaylist.playlist?.id && p.ownerId === user?.uid
+                      ) ? (
                         <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-0.5">
-                          {activePlaylistContributors.length > 0 ? (
-                            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-white/[0.06] border border-white/10 px-2.5 py-1 text-[11px] text-slate-300">
-                              <Users className="w-3 h-3 text-emerald-400 shrink-0" />
-                              <span>Contributors:</span>
-                              {activePlaylistContributors.slice(0, 4).map((contrib) => (
-                                <span
-                                  key={contrib.uid}
-                                  className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-200"
-                                >
-                                  {contrib.photoURL ? (
-                                    <img
-                                      src={contrib.photoURL}
-                                      alt={contrib.displayName}
-                                      referrerPolicy="no-referrer"
-                                      className="h-3.5 w-3.5 rounded-full object-cover"
-                                    />
-                                  ) : null}
-                                  <span>{contrib.displayName.split(' ')[0]}</span>
-                                  <span className="text-slate-400 font-mono-tabular">
-                                    ({contrib.contributionCount})
-                                  </span>
-                                </span>
-                              ))}
-                            </div>
-                          ) : null}
                           {(() => {
                             const sharedMeta = cloudSharedPlaylists.find(
                               (p) => p.id === activePlaylist.playlist?.id
@@ -2528,17 +2488,25 @@ export default function App() {
       <GroovyAssistant
         playlists={playlistsWithLiveCounts}
         tracks={allKnownTracks}
+        queue={queue}
         currentTrack={currentTrack}
         isPlaying={isPlaying}
         shuffle={shuffle}
         hookMode={hookMode}
+        djMode={crossfadeSettings.djMode}
         volume={volume}
         muted={muted}
         studioConsoleOpen={studioConsoleOpen}
         favorites={activeFavorites}
+        groovyVoiceTips={notifications.groovyVoiceTips}
         onPlayTrack={playTrackFromList}
         onPlayPlaylist={quickPlayPlaylist}
         onSetPlaying={setIsPlaying}
+        onReplayCurrent={() => {
+          if (!currentTrack) return;
+          playerBridgeRef.current?.immediatePlayTrack(currentTrack);
+          setIsPlaying(true);
+        }}
         onNext={handleNext}
         onPrev={handlePrev}
         onToggleShuffle={(value) =>
@@ -2546,11 +2514,15 @@ export default function App() {
         }
         onSetRepeatMode={setRepeatMode}
         onSetHookMode={setHookMode}
+        onSetDjMode={(enabled) =>
+          setCrossfadeSettings((prev) => ({ ...prev, djMode: enabled }))
+        }
         onSetVolume={setVolume}
         onSetMuted={setMuted}
         onToggleFavorite={handleToggleFavorite}
         onNavigateTab={(tab) => navigateToTab(tab)}
         onSetStudioConsoleOpen={setStudioConsoleOpen}
+        onOpenAddSong={() => setRequestModalOpen(true)}
         onDuckAudioChange={setGroovyDucking}
       />
 
@@ -2562,9 +2534,23 @@ export default function App() {
         onCreated={handleCreateVaultTrack}
       />
 
-      {/* Request a Song Modal */}
+      {/* Request a Song Modal (Signed-In Automated Search & Add) */}
       <RequestSongModal
         open={requestModalOpen}
+        theme={theme}
+        playlists={playlistsWithLiveCounts}
+        allTracks={allKnownTracks}
+        sharedPlaylistMetaById={sharedPlaylistMetaById}
+        onAddTrackToPlaylist={handleAddToPlaylist}
+        onPlayTrack={(track) => {
+          if (currentTrack?.id === track.id) {
+            setIsPlaying(true);
+            setStudioConsoleOpen(true);
+            return;
+          }
+          playTrackFromList(track, [track]);
+        }}
+        onOpenPlaylist={openPlaylist}
         onClose={() => setRequestModalOpen(false)}
       />
 

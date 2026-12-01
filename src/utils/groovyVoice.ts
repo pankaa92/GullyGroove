@@ -7,16 +7,22 @@ export type GroovyIntent =
   | { type: 'help' }
   | { type: 'play-resume' }
   | { type: 'pause' }
+  | { type: 'replay' }
   | { type: 'next' }
   | { type: 'previous' }
   | { type: 'shuffle'; enabled: boolean | 'toggle' }
   | { type: 'repeat'; mode: 'off' | 'all' | 'one' }
   | { type: 'hook-mode'; enabled: boolean }
+  | { type: 'dj-mode'; enabled: boolean | 'toggle' }
   | { type: 'mute'; muted: boolean }
   | { type: 'volume-set'; volume01: number }
   | { type: 'volume-delta'; delta01: number }
   | { type: 'whats-playing' }
+  | { type: 'queue-info' }
+  | { type: 'recommend-similar' }
+  | { type: 'surprise-me' }
   | { type: 'favorite'; like: boolean }
+  | { type: 'add-song'; query?: string }
   | { type: 'navigate'; target: 'discover' | 'playlists' | 'search' | 'studio' | 'minimize' }
   | { type: 'play-playlist'; playlist: PlaylistWithStats }
   | { type: 'play-track'; track: Track; queue: Track[]; matchedLabel?: string }
@@ -176,7 +182,7 @@ function normalizeIndianAccentText(value: string): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Phonetic Indian-English ASR corrections for popular artists, genres & playlists
+  // Phonetic Indian-English ASR corrections for popular artists, tracks, genres & playlists
   text = text
     .replace(
       /\b(?:arjit|arijeet|arjeet|are\s+jeet|arey\s+jeet|hare\s+jeet|arijeeth|arjith|arijit\s+sing|arijit\s+seen|arjit\s+sing|arijith)\b/g,
@@ -190,8 +196,19 @@ function normalizeIndianAccentText(value: string): string {
     .replace(/\b(?:diljeet|dil\s+jeet|diljit\s+dosanj|diljeet\s+dosanjh)\b/g, 'diljit dosanjh')
     .replace(/\b(?:siddhu\s+moose\s*wala|sidhu\s+muse\s*wala|sidhu\s+moose\s*wala)\b/g, 'sidhu moose wala')
     .replace(/\b(?:ali\s+jafar|ali\s+jaffar)\b/g, 'ali zafar')
-    .replace(/\b(?:aatif\s+aslam)\b/g, 'atif aslam')
-    .replace(/\b(?:a\s*r\s*rehman|ar\s+rehman)\b/g, 'a r rahman')
+    .replace(/\b(?:aatif\s+aslam|atif\s+aslaam)\b/g, 'atif aslam')
+    .replace(/\b(?:a\s*r\s*rehman|ar\s+rehman|ar\s+rahman)\b/g, 'a r rahman')
+    .replace(/\b(?:jubin\s+nautial|jubin\s+notiyal)\b/g, 'jubin nautiyal')
+    .replace(/\b(?:honey\s+sing)\b/g, 'honey singh')
+    .replace(/\b(?:karan\s+aujila|karan\s+ojla)\b/g, 'karan aujla')
+    .replace(/\b(?:ap\s+dhilon|a\s*p\s*dhillon)\b/g, 'ap dhillon')
+    .replace(/\b(?:lata\s+mangeskar)\b/g, 'lata mangeshkar')
+    .replace(/\b(?:anuv\s+jen)\b/g, 'anuv jain')
+    .replace(/\b(?:pratik\s+kuhad)\b/g, 'prateek kuhad')
+    .replace(/\b(?:jung\s*kook|jang\s*kook)\b/g, 'jungkook')
+    .replace(/\b(?:keshariya|kesaria)\b/g, 'kesariya')
+    .replace(/\b(?:pasuri|pasori)\b/g, 'pasoori')
+    .replace(/\b(?:chaliya)\b/g, 'chaleya')
     .replace(/\b(?:bangla|bangali|bengoli|bengaly|bangoli)\b/g, 'bengali')
     .replace(/\b(?:panjabi|panjaabi)\b/g, 'punjabi')
     .replace(/\b(?:bhojpoori|bhojpur)\b/g, 'bhojpuri')
@@ -213,7 +230,9 @@ function normalizeIndianAccentText(value: string): string {
   if (
     trailingPlayMatch &&
     trailingPlayMatch[1] &&
-    !/^(?:play|pause|stop|resume|next|previous|volume|awaz)\b/.test(trailingPlayMatch[1])
+    !/^(?:play|pause|stop|resume|next|previous|volume|awaz|dobara|phir\s+se|kuch\s+bhi|kuch\s+acha)\b/.test(
+      trailingPlayMatch[1]
+    )
   ) {
     text = `play ${trailingPlayMatch[1]}`;
   }
@@ -276,6 +295,12 @@ const PLAYLIST_ALIASES: Record<string, string[]> = {
     'trending playlist',
     'viral songs',
     'viral hits',
+    'top trending',
+    'charts',
+    'happy',
+    'feel good',
+    'good mood',
+    'fresh mood',
   ],
   'top-50-hindi': [
     'top hindi songs',
@@ -291,6 +316,9 @@ const PLAYLIST_ALIASES: Record<string, string[]> = {
     'romantic',
     'romantic hindi',
     'love songs',
+    'date night',
+    'pyar',
+    'ishq',
   ],
   'my-playlist': [
     'my playlist',
@@ -328,6 +356,7 @@ const PLAYLIST_ALIASES: Record<string, string[]> = {
     'dhabha',
     'long drive',
     'driving',
+    'car ride',
   ],
   '2am-playlist': [
     '2 am playlist',
@@ -347,7 +376,14 @@ const PLAYLIST_ALIASES: Record<string, string[]> = {
     'midnight',
     'late night',
     'sad',
+    'sad songs',
+    'heartbreak',
+    'breakup',
+    'lonely',
+    'feeling low',
     'chill',
+    'study',
+    'focus',
   ],
   'shadi-sangeet-playlist': [
     'shadi and sangeet playlist',
@@ -458,6 +494,9 @@ const PLAYLIST_ALIASES: Record<string, string[]> = {
     'old songs',
     'old classics',
     'classic',
+    'old is gold',
+    'purane gane',
+    'nostalgia',
   ],
   'workout-motivation': [
     'workout motivation',
@@ -470,6 +509,9 @@ const PLAYLIST_ALIASES: Record<string, string[]> = {
     'adrenaline',
     'cardio',
     'training',
+    'beast mode',
+    'high energy',
+    'pump up',
   ],
   'bhakti-bhajan-aarti': [
     'bhakti bhajan and aarti',
@@ -485,6 +527,10 @@ const PLAYLIST_ALIASES: Record<string, string[]> = {
     'krishna',
     'devotional',
     'morning prayer',
+    'pooja',
+    'puja',
+    'mandir',
+    'peaceful',
     'god',
     'bhagwan',
   ],
@@ -497,8 +543,6 @@ const PLAYLIST_ALIASES: Record<string, string[]> = {
     'everything',
     'jukebox',
     'mix all',
-    'anything',
-    'something good',
   ],
   'bts-korean-songs': [
     'bts and korean songs',
@@ -601,22 +645,38 @@ function findBestTrack(
   const qNorm = normalizeText(query);
   if (!qNorm || qNorm.length < 2) return null;
 
+  // Support "kesariya by arijit" split scoring
+  const bySplit = qNorm.match(/^(.+?)\s+(?:by|from)\s+(.+)$/);
+  const splitTitle = bySplit?.[1]?.trim() || '';
+  const splitArtist = bySplit?.[2]?.trim() || '';
+
   let best: { track: Track; titleScore: number; artistScore: number; score: number } | null = null;
 
   for (const track of tracks) {
-    const titleScore = scoreMatch(qNorm, normalizeText(track.title));
-    const artistScore = scoreMatch(qNorm, normalizeText(track.artist));
+    const titleNorm = normalizeText(track.title);
+    const artistNorm = normalizeText(track.artist);
+    const titleScore = scoreMatch(qNorm, titleNorm);
+    const artistScore = scoreMatch(qNorm, artistNorm);
     const albumScore = scoreMatch(qNorm, normalizeText(track.album)) * 0.72;
     const combinedScore =
-      scoreMatch(qNorm, normalizeText(`${track.title} ${track.artist} ${track.genre}`)) * 0.85;
+      scoreMatch(qNorm, normalizeText(`${track.title} ${track.artist} ${track.genre}`)) * 0.88;
 
-    const maxScore = Math.max(titleScore, artistScore * 0.96, albumScore, combinedScore);
+    let splitBoost = 0;
+    if (splitTitle && splitArtist) {
+      const ts = scoreMatch(splitTitle, titleNorm);
+      const as = scoreMatch(splitArtist, artistNorm);
+      if (ts >= 60 && as >= 60) {
+        splitBoost = Math.round((ts * 0.62 + as * 0.38) * 1.05);
+      }
+    }
+
+    const maxScore = Math.max(titleScore, artistScore * 0.96, albumScore, combinedScore, splitBoost);
     if (
       !best ||
       maxScore > best.score ||
       (maxScore === best.score && track.plays > best.track.plays)
     ) {
-      best = { track, titleScore, artistScore, score: maxScore };
+      best = { track, titleScore: Math.max(titleScore, splitBoost), artistScore, score: maxScore };
     }
   }
 
@@ -738,13 +798,40 @@ export function parseGroovyIntent(
     return { type: 'help' };
   }
 
+  // Queue / Next up / Singer info
+  if (
+    /\b(what is next|whats next|what s next|next song name|up next|how many songs|queue info|queue count|songs in queue)\b/.test(
+      norm
+    )
+  ) {
+    return { type: 'queue-info' };
+  }
+
   // What's playing
   if (
-    /\b(what is playing|whats playing|what s playing|what song is this|which song|which track|who sings this|who sang this|song name|track name|current song|currently playing|playing right now)\b/.test(
+    /\b(what is playing|whats playing|what s playing|what song is this|which song|which track|who sings this|who sang this|who is singing|song name|track name|current song|currently playing|playing right now)\b/.test(
       norm
     )
   ) {
     return { type: 'whats-playing' };
+  }
+
+  // Recommend similar / same vibe
+  if (
+    /\b(more like this|similar songs?|something similar|like this song|same vibe|recommend something|aise hi gane|isi tarah)\b/.test(
+      norm
+    )
+  ) {
+    return { type: 'recommend-similar' };
+  }
+
+  // Surprise me / Random good track
+  if (
+    /\b(surprise me|play anything|anything good|play something random|random song|random mix|kuch bhi chalao|kuch acha chalao|play something good)\b/.test(
+      norm
+    )
+  ) {
+    return { type: 'surprise-me' };
   }
 
   // Favorite / Like
@@ -752,11 +839,30 @@ export function parseGroovyIntent(
     return { type: 'favorite', like: false };
   }
   if (
-    /\b(like this|love this|favorite this|favourite this|save this|add to my playlist|add to favorites|add to favourites|heart this)\b/.test(
+    /\b(like this|love this|favorite this|favourite this|save this|add to my playlist|add to favorites|add to favourites|heart this|favorite karo|like karo)\b/.test(
       norm
     )
   ) {
     return { type: 'favorite', like: true };
+  }
+
+  // Add Song / Request Song modal
+  const addSongMatch = norm.match(
+    /^(?:open\s+)?(?:add\s+a?\s*song|request\s+a?\s*song)(?:\s+(?:called|named)?\s*(.+))?$/
+  );
+  if (addSongMatch) {
+    return { type: 'add-song', query: addSongMatch[1]?.trim() || undefined };
+  }
+
+  // DJ Crossfade Mode
+  if (/\b(dj mode off|disable dj|turn off dj|crossfade off|stop dj mode)\b/.test(norm)) {
+    return { type: 'dj-mode', enabled: false };
+  }
+  if (/\b(dj mode on|enable dj|turn on dj|dj crossfade|dj mode|party transition)\b/.test(norm)) {
+    return {
+      type: 'dj-mode',
+      enabled: norm === 'dj mode' ? 'toggle' : true,
+    };
   }
 
   // Hook Mode vs Full Song
@@ -793,6 +899,11 @@ export function parseGroovyIntent(
     return { type: 'repeat', mode: 'all' };
   }
 
+  // Replay current song from start
+  if (/\b(replay|play again|restart song|start over|repeat from start|dobara|phir se)\b/.test(norm)) {
+    return { type: 'replay' };
+  }
+
   // Mute / Unmute
   if (/\b(unmute|sound on|volume on|sound back on)\b/.test(norm)) {
     return { type: 'mute', muted: false };
@@ -803,7 +914,7 @@ export function parseGroovyIntent(
 
   // Explicit Volume % (supports "volume 70", "set volume to 80 percent", "70 percent volume", "half volume")
   const volNumMatch =
-    norm.match(/\b(?:volume|sound|level)\s*(?:to|at|is)?\s*(\d{1,3})\b/) ||
+    norm.match(/\b(?:volume|sound|level|awaz)\s*(?:to|at|is)?\s*(\d{1,3})\b/) ||
     norm.match(/\b(\d{1,3})\s*(?:percent|%)\s*(?:volume|sound)?\b/);
   if (volNumMatch) {
     const pct = Math.max(0, Math.min(100, Number(volNumMatch[1])));
@@ -813,7 +924,7 @@ export function parseGroovyIntent(
     return { type: 'volume-set', volume01: 0.5 };
   }
   if (
-    /\b(volume up|louder|increase volume|increase the volume|turn up|turn it up|raise volume|raise the volume|max volume|full volume|awaz badhao)\b/.test(
+    /\b(volume up|louder|increase volume|increase the volume|turn up|turn it up|raise volume|raise the volume|max volume|full volume|awaz badhao|awaz tej)\b/.test(
       norm
     )
   ) {
@@ -822,7 +933,7 @@ export function parseGroovyIntent(
       : { type: 'volume-delta', delta01: 0.2 };
   }
   if (
-    /\b(volume down|quieter|softer|decrease volume|decrease the volume|lower volume|lower the volume|turn down|turn it down|lower it|awaz kam)\b/.test(
+    /\b(volume down|quieter|softer|decrease volume|decrease the volume|lower volume|lower the volume|turn down|turn it down|lower it|awaz kam|awaz dheemi)\b/.test(
       norm
     )
   ) {
@@ -831,7 +942,7 @@ export function parseGroovyIntent(
 
   // Next / Previous
   if (
-    /^(next|skip|next song|next track|skip song|skip track|skip this|next one|agla gana|agla)$/.test(
+    /^(next|skip|next song|next track|skip song|skip track|skip this|next one|agla gana|agla|next karo)$/.test(
       norm
     ) ||
     /\b(play next|skip this|skip to next|change song|change this song|change the song|another song|play something else|next song|next track)\b/.test(
@@ -851,7 +962,7 @@ export function parseGroovyIntent(
 
   // Pause / Resume
   if (
-    /^(pause|stop|pause music|stop music|pause song|stop song|pause it|stop it|stop playing|pause playing|hold on|wait|ruko|band karo)$/.test(
+    /^(pause|stop|pause music|stop music|pause song|stop song|pause it|stop it|stop playing|pause playing|hold on|wait|ruko|band karo|rok do)$/.test(
       norm
     ) ||
     /\b(pause the music|pause the song|stop the music|stop the song|stop playing)\b/.test(norm)
@@ -859,7 +970,7 @@ export function parseGroovyIntent(
     return { type: 'pause' };
   }
   if (
-    /^(play|resume|start|start music|resume music|continue|play music|play it|unpause|resume playing|chalao|chala do)$/.test(
+    /^(play|resume|start|start music|resume music|continue|play music|play it|unpause|resume playing|chalao|chala do|chalu karo)$/.test(
       norm
     ) ||
     /\b(resume the music|resume the song|continue playing)\b/.test(norm)
@@ -886,7 +997,7 @@ export function parseGroovyIntent(
 
   // Play / Search media queries
   const explicitPlayRequest =
-    /\b(play|put on|put|listen|hear|start playing|start|switch to|change to|turn on|queue|search|find|bajao|sunao|lagao|chala do)\b/i.test(
+    /\b(play|put on|put|listen|hear|start playing|start|switch to|change to|turn on|queue|search|find|bajao|sunao|lagao|chala do|i feel|feeling|mood for)\b/i.test(
       norm
     );
 
@@ -1009,6 +1120,8 @@ export interface ServerInterpretedAction {
   action:
     | 'play_playlist'
     | 'play_query'
+    | 'recommend_similar'
+    | 'surprise_me'
     | 'pause'
     | 'resume'
     | 'next'
@@ -1016,11 +1129,14 @@ export interface ServerInterpretedAction {
     | 'shuffle'
     | 'repeat'
     | 'hook_mode'
+    | 'dj_mode'
     | 'mute'
     | 'volume_set'
     | 'volume_delta'
     | 'whats_playing'
+    | 'queue_info'
     | 'favorite'
+    | 'add_song'
     | 'navigate'
     | 'smalltalk'
     | 'dismiss'
@@ -1041,11 +1157,20 @@ export async function interpretGroovyCommandWithAI(params: {
   transcript: string;
   playlists: PlaylistWithStats[];
   currentTrack: Track | null;
+  playerState?: {
+    isPlaying?: boolean;
+    shuffle?: boolean;
+    hookMode?: boolean;
+    djMode?: boolean;
+    volumePercent?: number;
+    queueLength?: number;
+  };
+  recentTurns?: Array<{ user: string; assistant: string }>;
 }): Promise<ServerInterpretedAction | null> {
   if (serverAiUnavailable || typeof window === 'undefined') return null;
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 2600);
+    const timer = window.setTimeout(() => controller.abort(), 3200);
     const res = await fetch('/api/groovy/interpret', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1058,8 +1183,15 @@ export async function interpretGroovyCommandWithAI(params: {
           mood: p.mood,
         })),
         currentTrack: params.currentTrack
-          ? { title: params.currentTrack.title, artist: params.currentTrack.artist }
+          ? {
+              title: params.currentTrack.title,
+              artist: params.currentTrack.artist,
+              language: params.currentTrack.language,
+              genre: params.currentTrack.genre,
+            }
           : null,
+        playerState: params.playerState || null,
+        recentTurns: params.recentTurns?.slice(-3) || [],
       }),
     });
     window.clearTimeout(timer);
@@ -1078,6 +1210,8 @@ export async function interpretGroovyCommandWithAI(params: {
   }
 }
 
+let sharedChimeCtx: AudioContext | null = null;
+
 export function playGroovyWakeChime(): void {
   if (typeof window === 'undefined') return;
   try {
@@ -1086,7 +1220,13 @@ export function playGroovyWakeChime(): void {
       (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
-    const ctx = new AudioCtx();
+    if (!sharedChimeCtx || sharedChimeCtx.state === 'closed') {
+      sharedChimeCtx = new AudioCtx();
+    }
+    const ctx = sharedChimeCtx;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
     const now = ctx.currentTime;
 
     const osc1 = ctx.createOscillator();
@@ -1110,10 +1250,6 @@ export function playGroovyWakeChime(): void {
     osc1.stop(now + 0.11);
     osc2.start(now + 0.08);
     osc2.stop(now + 0.25);
-
-    window.setTimeout(() => {
-      ctx.close().catch(() => {});
-    }, 350);
   } catch {
     // Ignore WebAudio blocks
   }
@@ -1298,7 +1434,7 @@ function getVoicesWithWait(callback: (voices: SpeechSynthesisVoice[]) => void): 
 function speakWithBrowserFallback(
   text: string,
   token: number,
-  callbacks?: { onStart?: () => void; onEnd?: () => void }
+  callbacks?: { onStart?: () => void; onEnd?: () => void; onBlocked?: () => void }
 ): void {
   if (
     token !== activeSpeechToken ||
@@ -1331,21 +1467,70 @@ function speakWithBrowserFallback(
       // Normal, bright everyday female tone
       utterance.pitch = isNeuralOrNatural ? 1.0 : isLikelyFemale ? 1.02 : 1.08;
 
+      let started = false;
       let finished = false;
+      let startWatchdog: number | null = null;
+      let maxTimeout: number | null = null;
+
+      const clearTimers = () => {
+        if (startWatchdog !== null) {
+          window.clearTimeout(startWatchdog);
+          startWatchdog = null;
+        }
+        if (maxTimeout !== null) {
+          window.clearTimeout(maxTimeout);
+          maxTimeout = null;
+        }
+      };
+
       const finish = () => {
         if (finished) return;
         finished = true;
+        clearTimers();
         callbacks?.onEnd?.();
       };
 
       utterance.onstart = () => {
+        if (token !== activeSpeechToken || finished) return;
+        started = true;
+        if (startWatchdog !== null) {
+          window.clearTimeout(startWatchdog);
+          startWatchdog = null;
+        }
         callbacks?.onStart?.();
       };
       utterance.onend = finish;
-      utterance.onerror = finish;
+      utterance.onerror = (errEvent: SpeechSynthesisErrorEvent) => {
+        const errCode = errEvent?.error || '';
+        if (!started && (errCode === 'not-allowed' || errCode === 'canceled')) {
+          finished = true;
+          clearTimers();
+          callbacks?.onBlocked?.();
+          return;
+        }
+        finish();
+      };
 
-      window.setTimeout(finish, Math.max(2500, text.length * 95));
-      callbacks?.onStart?.();
+      // Chrome silently blocks speechSynthesis without a user activation gesture
+      const hasUserActivation =
+        typeof navigator !== 'undefined' &&
+        Boolean((navigator as Navigator & { userActivation?: { hasBeenActive?: boolean } }).userActivation?.hasBeenActive);
+
+      startWatchdog = window.setTimeout(() => {
+        if (token !== activeSpeechToken || started || finished) return;
+        if (!hasUserActivation || !window.speechSynthesis.speaking) {
+          finished = true;
+          clearTimers();
+          try {
+            window.speechSynthesis.cancel();
+          } catch {
+            // ignore
+          }
+          callbacks?.onBlocked?.();
+        }
+      }, 450);
+
+      maxTimeout = window.setTimeout(finish, Math.max(2500, text.length * 95));
       window.speechSynthesis.speak(utterance);
     } catch {
       callbacks?.onEnd?.();
@@ -1355,7 +1540,7 @@ function speakWithBrowserFallback(
 
 export function speakGroovyReply(
   text: string,
-  callbacks?: { onStart?: () => void; onEnd?: () => void }
+  callbacks?: { onStart?: () => void; onEnd?: () => void; onBlocked?: () => void }
 ): void {
   const cleanText = text.trim();
   if (typeof window === 'undefined' || !cleanText) {
@@ -1389,14 +1574,26 @@ export function speakGroovyReply(
       }
     };
 
-    callbacks?.onStart?.();
-    audio.play().catch(() => {
-      if (activeTtsAudio === audio) activeTtsAudio = null;
-      if (!finished) {
-        finished = true;
-        speakWithBrowserFallback(cleanText, token, callbacks);
-      }
-    });
+    audio
+      .play()
+      .then(() => {
+        if (token === activeSpeechToken && !finished) {
+          callbacks?.onStart?.();
+        }
+      })
+      .catch((err: unknown) => {
+        if (activeTtsAudio === audio) activeTtsAudio = null;
+        if (!finished) {
+          finished = true;
+          const isAutoplayBlocked =
+            err instanceof DOMException && err.name === 'NotAllowedError';
+          if (isAutoplayBlocked && callbacks?.onBlocked) {
+            callbacks.onBlocked();
+            return;
+          }
+          speakWithBrowserFallback(cleanText, token, callbacks);
+        }
+      });
   };
 
   if (serverTtsUnavailable) {
@@ -1413,7 +1610,7 @@ export function speakGroovyReply(
 
   const controller = new AbortController();
   activeTtsAbort = controller;
-  const timeout = window.setTimeout(() => controller.abort(), 1350);
+  const timeout = window.setTimeout(() => controller.abort(), 1600);
 
   fetch('/api/groovy/tts', {
     method: 'POST',

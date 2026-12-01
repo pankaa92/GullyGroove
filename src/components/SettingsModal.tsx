@@ -2,6 +2,8 @@ import {
   Bell,
   Check,
   Disc3,
+  Info,
+  Mail,
   Moon,
   Sun,
   X,
@@ -477,6 +479,49 @@ export function SettingsModal({
                   </div>
                 );
               })}
+            </div>
+          </section>
+
+          {/* 4. About & Support Section */}
+          <section className="space-y-2.5">
+            <h3
+              className={`text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5 ${
+                isLight ? 'text-slate-500' : 'text-slate-400'
+              }`}
+            >
+              <Info className="w-3.5 h-3.5 text-blue-400" />
+              About &amp; Support
+            </h3>
+
+            <div
+              className={`rounded-2xl border p-3.5 space-y-1.5 ${
+                isLight
+                  ? 'bg-slate-50 border-slate-200 text-slate-700'
+                  : 'bg-white/[0.03] border-white/[0.08] text-slate-300'
+              }`}
+            >
+              <p
+                className={`text-xs font-semibold flex items-center gap-1.5 ${
+                  isLight ? 'text-slate-900' : 'text-white'
+                }`}
+              >
+                <Mail className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                Help &amp; Support
+              </p>
+              <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+                Need help or support? Contact us at{' '}
+                <a
+                  href="mailto:gullygroovy@gmail.com"
+                  className={`font-semibold underline underline-offset-2 transition-colors ${
+                    isLight
+                      ? 'text-violet-700 hover:text-violet-900'
+                      : 'text-blue-300 hover:text-white'
+                  }`}
+                >
+                  gullygroovy@gmail.com
+                </a>
+                .
+              </p>
             </div>
           </section>
         </div>

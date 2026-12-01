@@ -19,6 +19,7 @@ import {
   catalogService,
   isPrivatePlaylistId,
 } from './src/server/providers/catalogService';
+import { searchYoutubeForRequest } from './src/server/providers/youtubePublicSearch';
 import type { NewAuthorisedTrackInput } from './src/types/music';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -140,6 +141,38 @@ async function startServer() {
     });
   });
 
+  // Automated Song Request Search (YouTube public/API + Audius + Jamendo)
+  app.get('/api/request-search', async (req, res) => {
+    const songName =
+      typeof req.query.songName === 'string' ? req.query.songName.trim().slice(0, 160) : '';
+    const artistOrAlbum =
+      typeof req.query.artistOrAlbum === 'string'
+        ? req.query.artistOrAlbum.trim().slice(0, 160)
+        : '';
+
+    res.setHeader('Cache-Control', 'no-store');
+    if (!songName) {
+      res.status(400).json({ error: 'songName is required', tracks: [] });
+      return;
+    }
+
+    const combinedQuery = artistOrAlbum ? `${songName} ${artistOrAlbum}` : songName;
+    const isDirectUrl = /^https?:\/\//i.test(songName);
+    const ytQuery = isDirectUrl ? songName : `${combinedQuery} song`;
+
+    const [ytTracks, providerTracks] = await Promise.all([
+      searchYoutubeForRequest(ytQuery, 8),
+      isDirectUrl
+        ? Promise.resolve([])
+        : catalogService.searchExternalProviders(combinedQuery),
+    ]);
+
+    res.json({
+      tracks: [...ytTracks, ...providerTracks],
+      queried: combinedQuery,
+    });
+  });
+
   // Modular Music Provider Statuses & Policies
   app.get('/api/providers', (_req, res) => {
     res.json({ providers: catalogService.getProviderStatuses() });
@@ -150,7 +183,21 @@ async function startServer() {
     const body = req.body as {
       transcript?: string;
       playlists?: Array<{ id: string; title: string; mood: string }>;
-      currentTrack?: { title: string; artist: string } | null;
+      currentTrack?: {
+        title: string;
+        artist: string;
+        language?: string;
+        genre?: string;
+      } | null;
+      playerState?: {
+        isPlaying?: boolean;
+        shuffle?: boolean;
+        hookMode?: boolean;
+        djMode?: boolean;
+        volumePercent?: number;
+        queueLength?: number;
+      } | null;
+      recentTurns?: Array<{ user: string; assistant: string }>;
     };
     const transcript = typeof body.transcript === 'string' ? body.transcript.trim() : '';
     if (!transcript) {
@@ -176,6 +223,8 @@ async function startServer() {
         transcript,
         playlists,
         currentTrack: body.currentTrack || null,
+        playerState: body.playerState || null,
+        recentTurns: Array.isArray(body.recentTurns) ? body.recentTurns.slice(-3) : [],
       });
       if (!result) {
         res.status(502).json({ error: 'Empty interpretation from Gemini.' });
@@ -343,6 +392,9 @@ async function startServer() {
   const songRequests: Array<{
     id: string;
     songName: string;
+    artistOrAlbum?: string;
+    playlistId?: string;
+    uid?: string;
     feedback: string;
     targetEmail: string;
     createdAt: string;
@@ -350,9 +402,22 @@ async function startServer() {
 
   // Tune Request & Feedback submission endpoint (records request and sends via Resend if configured)
   app.post('/api/song-requests', async (req, res) => {
-    const body = req.body as { songName?: string; feedback?: string };
+    const body = req.body as {
+      songName?: string;
+      artistOrAlbum?: string;
+      playlistId?: string;
+      uid?: string;
+      feedback?: string;
+    };
     const songName =
       typeof body.songName === 'string' ? body.songName.trim().slice(0, 200) : '';
+    const artistOrAlbum =
+      typeof body.artistOrAlbum === 'string'
+        ? body.artistOrAlbum.trim().slice(0, 200)
+        : '';
+    const playlistId =
+      typeof body.playlistId === 'string' ? body.playlistId.trim().slice(0, 128) : '';
+    const uid = typeof body.uid === 'string' ? body.uid.trim().slice(0, 128) : '';
     const feedback =
       typeof body.feedback === 'string' ? body.feedback.trim().slice(0, 2000) : '';
 
@@ -366,6 +431,9 @@ async function startServer() {
     const record = {
       id: `req-${Date.now()}`,
       songName,
+      artistOrAlbum: artistOrAlbum || undefined,
+      playlistId: playlistId || undefined,
+      uid: uid || undefined,
       feedback,
       targetEmail: 'iampank3@gmail.com',
       createdAt: new Date().toISOString(),

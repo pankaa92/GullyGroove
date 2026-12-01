@@ -1,4 +1,4 @@
-import { Disc3, Info, Mic, Sparkles, X } from 'lucide-react';
+import { Disc3, Info, Mail, Mic, Sparkles, X } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import groovyAvatarUrl from '../assets/images/groovy_girl_avatar_1795443866890.jpg';
 import type { AppTheme } from './SettingsModal';
@@ -147,6 +147,37 @@ export function AboutModal({
                 GullyGroove v2.0
               </span>
             </div>
+          </div>
+
+          <div
+            className={`rounded-2xl border p-3.5 space-y-1.5 ${
+              isLight
+                ? 'bg-slate-50 border-violet-200/80 text-slate-700'
+                : 'bg-white/[0.03] border-white/[0.08] text-slate-300'
+            }`}
+          >
+            <p
+              className={`text-xs font-semibold flex items-center gap-1.5 ${
+                isLight ? 'text-slate-900' : 'text-white'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+              Help &amp; Support
+            </p>
+            <p className={`text-xs leading-relaxed ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>
+              For any help, feedback, or support, contact us at{' '}
+              <a
+                href="mailto:gullygroovy@gmail.com"
+                className={`font-semibold underline underline-offset-2 transition-colors ${
+                  isLight
+                    ? 'text-violet-700 hover:text-violet-900'
+                    : 'text-blue-300 hover:text-white'
+                }`}
+              >
+                gullygroovy@gmail.com
+              </a>
+              .
+            </p>
           </div>
         </div>
       </div>

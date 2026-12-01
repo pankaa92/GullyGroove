@@ -95,42 +95,56 @@ function pickBestTranscript(res: BrowserSpeechRecognitionResult): string {
 }
 
 const HANDS_FREE_WAKE_STORAGE_KEY = 'gg_groovy_handsfree_wake_v1';
+const WELCOME_SESSION_KEY = 'gg_groovy_session_welcomed_v1';
 
 type VoicePhase = 'idle' | 'standby' | 'listening' | 'speaking';
 
 interface GroovyAssistantProps {
   playlists: PlaylistWithStats[];
   tracks: Track[];
+  queue?: Track[];
   currentTrack: Track | null;
   isPlaying: boolean;
   shuffle: boolean;
   hookMode: boolean;
+  djMode?: boolean;
   volume: number;
   muted: boolean;
   studioConsoleOpen: boolean;
   favorites: Set<string>;
+  groovyVoiceTips?: boolean;
   onPlayTrack: (track: Track, list: Track[]) => void;
   onPlayPlaylist: (playlistId: string) => void;
   onSetPlaying: (playing: boolean) => void;
+  onReplayCurrent?: () => void;
   onNext: () => void;
   onPrev: () => void;
   onToggleShuffle: (value?: boolean) => void;
   onSetRepeatMode: (mode: RepeatMode) => void;
   onSetHookMode: (enabled: boolean) => void;
+  onSetDjMode?: (enabled: boolean) => void;
   onSetVolume: (volume01: number) => void;
   onSetMuted: (muted: boolean) => void;
   onToggleFavorite: (trackId: string, track?: Track) => void;
   onNavigateTab: (tab: 'discover' | 'playlists' | 'search') => void;
   onSetStudioConsoleOpen: (open: boolean) => void;
+  onOpenAddSong?: () => void;
   onDuckAudioChange: (ducking: boolean) => void;
 }
 
-const QUICK_COMMANDS = [
-  'Play 2 AM playlist',
-  'Play Top Hindi Songs',
-  'Next song',
-  'Hook mode on',
-];
+function buildGroovyWelcomeGreeting(): string {
+  const hr = new Date().getHours();
+  if (hr >= 5 && hr < 12) {
+    return "Good morning! I'm Groovy. Ask me for Bhakti, Trending Songs, or any track you love.";
+  }
+  if (hr >= 12 && hr < 17) {
+    return "Good afternoon! I'm Groovy, your music DJ. Ask me for any song, singer, or playlist!";
+  }
+  if (hr >= 17 && hr < 21) {
+    return "Good evening! I'm Groovy. Ready for Evening vibes, Top Hindi Songs, or your favorite mix?";
+  }
+  return "Late night vibes! I'm Groovy — want me to play the 2 AM playlist or something chill?";
+}
 
 function readSavedHandsFreeWake(): boolean {
   try {
@@ -143,25 +157,32 @@ function readSavedHandsFreeWake(): boolean {
 export function GroovyAssistant({
   playlists,
   tracks,
+  queue = [],
   currentTrack,
   isPlaying,
   shuffle,
+  hookMode,
+  djMode = false,
   volume,
   studioConsoleOpen,
   favorites,
+  groovyVoiceTips = true,
   onPlayTrack,
   onPlayPlaylist,
   onSetPlaying,
+  onReplayCurrent,
   onNext,
   onPrev,
   onToggleShuffle,
   onSetRepeatMode,
   onSetHookMode,
+  onSetDjMode,
   onSetVolume,
   onSetMuted,
   onToggleFavorite,
   onNavigateTab,
   onSetStudioConsoleOpen,
+  onOpenAddSong,
   onDuckAudioChange,
 }: GroovyAssistantProps) {
   const [panelOpen, setPanelOpen] = useState(false);
@@ -175,6 +196,8 @@ export function GroovyAssistant({
   );
   const [textCommand, setTextCommand] = useState('');
   const [micError, setMicError] = useState<string | null>(null);
+  const [welcomeAudioPending, setWelcomeAudioPending] = useState(false);
+  const [isThinking, setIsThinking] = useState(false);
 
   const speechSupported = Boolean(getSpeechRecognitionCtor());
 
@@ -193,6 +216,7 @@ export function GroovyAssistant({
   const startDelayTimerRef = useRef<number | null>(null);
   const armedTimerRef = useRef<number | null>(null);
   const interimFinalizeTimerRef = useRef<number | null>(null);
+  const welcomeAutoCloseTimerRef = useRef<number | null>(null);
   const latestInterimAltsRef = useRef<string[]>([]);
   const standbyStartedAtRef = useRef(0);
   const lastStandbyActivityAtRef = useRef(0);
@@ -200,6 +224,8 @@ export function GroovyAssistant({
   const lastCommandSigRef = useRef<{ sig: string; at: number }>({ sig: '', at: 0 });
   const permissionDeniedRef = useRef(false);
   const greetingActiveRef = useRef(false);
+  const welcomeTextRef = useRef('');
+  const recentTurnsRef = useRef<Array<{ user: string; assistant: string }>>([]);
   const panelOpenRef = useRef(panelOpen);
   panelOpenRef.current = panelOpen;
 
@@ -207,48 +233,62 @@ export function GroovyAssistant({
   const latestRef = useRef({
     playlists,
     tracks,
+    queue,
     currentTrack,
     isPlaying,
     shuffle,
+    hookMode,
+    djMode,
     volume,
     favorites,
     voiceRepliesEnabled,
+    groovyVoiceTips,
     onPlayTrack,
     onPlayPlaylist,
     onSetPlaying,
+    onReplayCurrent,
     onNext,
     onPrev,
     onToggleShuffle,
     onSetRepeatMode,
     onSetHookMode,
+    onSetDjMode,
     onSetVolume,
     onSetMuted,
     onToggleFavorite,
     onNavigateTab,
     onSetStudioConsoleOpen,
+    onOpenAddSong,
   });
   latestRef.current = {
     playlists,
     tracks,
+    queue,
     currentTrack,
     isPlaying,
     shuffle,
+    hookMode,
+    djMode,
     volume,
     favorites,
     voiceRepliesEnabled,
+    groovyVoiceTips,
     onPlayTrack,
     onPlayPlaylist,
     onSetPlaying,
+    onReplayCurrent,
     onNext,
     onPrev,
     onToggleShuffle,
     onSetRepeatMode,
     onSetHookMode,
+    onSetDjMode,
     onSetVolume,
     onSetMuted,
     onToggleFavorite,
     onNavigateTab,
     onSetStudioConsoleOpen,
+    onOpenAddSong,
   };
 
   useEffect(() => {
@@ -282,6 +322,13 @@ export function GroovyAssistant({
     }
   }, []);
 
+  const clearWelcomeAutoClose = useCallback(() => {
+    if (welcomeAutoCloseTimerRef.current !== null) {
+      window.clearTimeout(welcomeAutoCloseTimerRef.current);
+      welcomeAutoCloseTimerRef.current = null;
+    }
+  }, []);
+
   const replyWithVoice = useCallback(
     (
       message: string,
@@ -289,9 +336,19 @@ export function GroovyAssistant({
         resumePhaseAfter?: VoicePhase;
         resumePausedMusic?: boolean;
         autoClosePanel?: boolean;
+        userQuery?: string;
       }
     ) => {
+      clearWelcomeAutoClose();
+      setWelcomeAudioPending(false);
+      setIsThinking(false);
       setGroovyReply(message);
+      if (options?.userQuery) {
+        recentTurnsRef.current = [
+          ...recentTurnsRef.current.slice(-3),
+          { user: options.userQuery, assistant: message },
+        ];
+      }
       if (options?.autoClosePanel) {
         panelOpenRef.current = false;
         setPanelOpen(false);
@@ -323,9 +380,13 @@ export function GroovyAssistant({
             setPhase(targetPhase);
           }, 40);
         },
+        onBlocked: () => {
+          isSpeakingRef.current = false;
+          setPhase(targetPhase);
+        },
       });
     },
-    [resumeMusicIfNeeded]
+    [clearWelcomeAutoClose, resumeMusicIfNeeded]
   );
 
   const armListeningWindow = useCallback(
@@ -396,9 +457,97 @@ export function GroovyAssistant({
     [replyWithVoice]
   );
 
+  const playSimilarTracks = useCallback(
+    (userQuery?: string, customReply?: string) => {
+      const state = latestRef.current;
+      const playable = state.tracks.filter(
+        (t) => Boolean(t.streamUrl) || (t.playbackRights === 'embed-only' && Boolean(t.embedId))
+      );
+      if (!state.currentTrack) {
+        state.onPlayPlaylist('trending-songs');
+        replyWithVoice(customReply || 'Playing Trending Songs to get things started.', {
+          autoClosePanel: true,
+          userQuery,
+        });
+        return;
+      }
+
+      const cur = state.currentTrack;
+      const curPlaylists = new Set(cur.playlistIds);
+      const scored = playable
+        .filter((t) => t.id !== cur.id)
+        .map((t) => {
+          let score = 0;
+          if (t.language === cur.language) score += 45;
+          if (t.genre === cur.genre) score += 25;
+          const sharedPlaylists = t.playlistIds.filter((pid) => curPlaylists.has(pid)).length;
+          score += sharedPlaylists * 20;
+          if (t.artist.toLowerCase() === cur.artist.toLowerCase()) score += 15;
+          score += Math.min(10, t.plays / 10000);
+          return { track: t, score };
+        })
+        .sort((a, b) => b.score - a.score);
+
+      const pool = scored.slice(0, 25).map((s) => s.track);
+      if (pool.length === 0) {
+        state.onPlayPlaylist('trending-songs');
+        replyWithVoice(customReply || 'Playing Trending Songs.', {
+          autoClosePanel: true,
+          userQuery,
+        });
+        return;
+      }
+      const pickIdx = Math.floor(Math.random() * Math.min(5, pool.length));
+      const picked = pool[pickIdx];
+      const reordered = [picked, ...pool.filter((t) => t.id !== picked.id)];
+      resumeMusicAfterVoiceRef.current = false;
+      state.onPlayTrack(picked, reordered);
+      replyWithVoice(
+        customReply || `Playing ${picked.title} with a similar vibe.`,
+        { autoClosePanel: true, userQuery }
+      );
+    },
+    [replyWithVoice]
+  );
+
+  const playSurpriseTrack = useCallback(
+    (userQuery?: string, customReply?: string) => {
+      const state = latestRef.current;
+      const playable = state.tracks.filter(
+        (t) =>
+          t.id !== state.currentTrack?.id &&
+          (Boolean(t.streamUrl) || (t.playbackRights === 'embed-only' && Boolean(t.embedId)))
+      );
+      if (playable.length === 0) {
+        state.onPlayPlaylist('trending-songs');
+        replyWithVoice(customReply || 'Playing Trending Songs.', {
+          autoClosePanel: true,
+          userQuery,
+        });
+        return;
+      }
+      const topPool = [...playable].sort((a, b) => b.plays - a.plays).slice(0, 45);
+      const picked = topPool[Math.floor(Math.random() * topPool.length)];
+      const firstPl = picked.playlistIds[0];
+      const queueList = firstPl
+        ? playable.filter((t) => t.playlistIds.includes(firstPl))
+        : topPool;
+      const orderedQueue = [picked, ...queueList.filter((t) => t.id !== picked.id)];
+      resumeMusicAfterVoiceRef.current = false;
+      state.onPlayTrack(picked, orderedQueue);
+      replyWithVoice(
+        customReply || `Surprise pick: ${picked.title} by ${picked.artist}.`,
+        { autoClosePanel: true, userQuery }
+      );
+    },
+    [replyWithVoice]
+  );
+
   const executeGroovyCommand = useCallback(
     async (rawText: string, alternatives?: string[]) => {
       greetingActiveRef.current = false;
+      clearWelcomeAutoClose();
+      setWelcomeAudioPending(false);
       const candidateList =
         alternatives && alternatives.length > 0 ? alternatives : [rawText];
       const state = latestRef.current;
@@ -428,21 +577,25 @@ export function GroovyAssistant({
       switch (intent.type) {
         case 'wake-only': {
           armListeningWindow(8000);
-          setGroovyReply('Yes, listening... Try "Play Top Hindi Songs" or "Next song".');
+          setGroovyReply('Yes, listening... Try "Play Top Hindi Songs" or "More like this".');
           return;
         }
         case 'dismiss':
           replyWithVoice(intent.reply || 'Okay, continuing.', {
             resumePausedMusic: true,
+            userQuery: cleaned,
           });
           return;
         case 'smalltalk':
-          replyWithVoice(intent.reply, { resumePausedMusic: true });
+          replyWithVoice(intent.reply, {
+            resumePausedMusic: true,
+            userQuery: cleaned,
+          });
           return;
         case 'help':
           replyWithVoice(
-            'You can say Play Top Hindi Songs, Play BTS, Next song, Hook mode on, Volume 70, or What is playing?',
-            { resumePausedMusic: true }
+            'Try Play Trending Songs, More like this, Surprise me, DJ mode on, Hook mode on, Volume 70, or Add a song.',
+            { resumePausedMusic: true, userQuery: cleaned }
           );
           return;
         case 'play-resume':
@@ -451,26 +604,51 @@ export function GroovyAssistant({
             state.onSetPlaying(true);
             replyWithVoice(`Resuming ${state.currentTrack.title}.`, {
               autoClosePanel: true,
+              userQuery: cleaned,
             });
           } else {
-            state.onPlayPlaylist('top-50-hindi');
-            replyWithVoice('Playing Top Hindi Songs.', { autoClosePanel: true });
+            state.onPlayPlaylist('trending-songs');
+            replyWithVoice('Playing Trending Songs.', {
+              autoClosePanel: true,
+              userQuery: cleaned,
+            });
           }
           return;
         case 'pause':
           resumeMusicAfterVoiceRef.current = false;
           state.onSetPlaying(false);
-          replyWithVoice('Music paused.');
+          replyWithVoice('Music paused.', { userQuery: cleaned });
+          return;
+        case 'replay':
+          resumeMusicAfterVoiceRef.current = false;
+          if (state.currentTrack && state.onReplayCurrent) {
+            state.onReplayCurrent();
+            replyWithVoice(`Replaying ${state.currentTrack.title}.`, {
+              autoClosePanel: true,
+              userQuery: cleaned,
+            });
+          } else {
+            replyWithVoice('Start a song first so I can replay it.', {
+              resumePausedMusic: true,
+              userQuery: cleaned,
+            });
+          }
           return;
         case 'next':
           resumeMusicAfterVoiceRef.current = false;
           state.onNext();
-          replyWithVoice('Playing next song.', { autoClosePanel: true });
+          replyWithVoice('Playing next song.', {
+            autoClosePanel: true,
+            userQuery: cleaned,
+          });
           return;
         case 'previous':
           resumeMusicAfterVoiceRef.current = false;
           state.onPrev();
-          replyWithVoice('Playing previous song.', { autoClosePanel: true });
+          replyWithVoice('Playing previous song.', {
+            autoClosePanel: true,
+            userQuery: cleaned,
+          });
           return;
         case 'shuffle': {
           const nextShuffle =
@@ -478,7 +656,7 @@ export function GroovyAssistant({
           state.onToggleShuffle(nextShuffle);
           replyWithVoice(
             nextShuffle ? 'Shuffle is now on.' : 'Shuffle is now off.',
-            { resumePausedMusic: true }
+            { resumePausedMusic: true, userQuery: cleaned }
           );
           return;
         }
@@ -490,21 +668,33 @@ export function GroovyAssistant({
               : intent.mode === 'all'
                 ? 'Repeat all is on.'
                 : 'Repeat is off.',
-            { resumePausedMusic: true }
+            { resumePausedMusic: true, userQuery: cleaned }
           );
           return;
         case 'hook-mode':
           state.onSetHookMode(intent.enabled);
           replyWithVoice(
             intent.enabled ? 'Hook mode activated.' : 'Switched to full song mode.',
-            { resumePausedMusic: true }
+            { resumePausedMusic: true, userQuery: cleaned }
           );
           return;
+        case 'dj-mode': {
+          const nextDj =
+            intent.enabled === 'toggle' ? !state.djMode : intent.enabled;
+          state.onSetDjMode?.(nextDj);
+          replyWithVoice(
+            nextDj
+              ? 'DJ crossfade mode activated.'
+              : 'DJ crossfade mode turned off.',
+            { resumePausedMusic: true, userQuery: cleaned }
+          );
+          return;
+        }
         case 'mute':
           state.onSetMuted(intent.muted);
           replyWithVoice(
             intent.muted ? 'Audio muted.' : 'Audio unmuted.',
-            { resumePausedMusic: true }
+            { resumePausedMusic: true, userQuery: cleaned }
           );
           return;
         case 'volume-set': {
@@ -513,6 +703,7 @@ export function GroovyAssistant({
           state.onSetVolume(intent.volume01);
           replyWithVoice(`Volume set to ${pct} percent.`, {
             resumePausedMusic: true,
+            userQuery: cleaned,
           });
           return;
         }
@@ -522,6 +713,7 @@ export function GroovyAssistant({
           state.onSetVolume(nextVol);
           replyWithVoice(`Volume set to ${Math.round(nextVol * 100)} percent.`, {
             resumePausedMusic: true,
+            userQuery: cleaned,
           });
           return;
         }
@@ -529,19 +721,49 @@ export function GroovyAssistant({
           if (state.currentTrack) {
             replyWithVoice(
               `Now playing ${state.currentTrack.title} by ${state.currentTrack.artist}.`,
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
             );
           } else {
             replyWithVoice(
               'Nothing is playing right now. Say Play followed by a song or playlist.',
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
             );
           }
+          return;
+        case 'queue-info': {
+          if (!state.currentTrack || state.queue.length === 0) {
+            replyWithVoice('Your queue is empty right now. Ask me to play a playlist!', {
+              resumePausedMusic: true,
+              userQuery: cleaned,
+            });
+            return;
+          }
+          const idx = state.queue.findIndex((t) => t.id === state.currentTrack?.id);
+          const nextTrack =
+            idx >= 0 && idx + 1 < state.queue.length
+              ? state.queue[idx + 1]
+              : state.queue[0];
+          const nextMsg =
+            nextTrack && nextTrack.id !== state.currentTrack.id
+              ? `Up next is ${nextTrack.title} by ${nextTrack.artist}. `
+              : '';
+          replyWithVoice(`${nextMsg}${state.queue.length} songs in queue.`, {
+            resumePausedMusic: true,
+            userQuery: cleaned,
+          });
+          return;
+        }
+        case 'recommend-similar':
+          playSimilarTracks(cleaned);
+          return;
+        case 'surprise-me':
+          playSurpriseTrack(cleaned);
           return;
         case 'favorite':
           if (!state.currentTrack) {
             replyWithVoice('Start a song first so I can save it to My Playlist.', {
               resumePausedMusic: true,
+              userQuery: cleaned,
             });
             return;
           }
@@ -549,19 +771,36 @@ export function GroovyAssistant({
             state.onToggleFavorite(state.currentTrack.id, state.currentTrack);
             replyWithVoice(`Saved ${state.currentTrack.title} to My Playlist.`, {
               resumePausedMusic: true,
+              userQuery: cleaned,
             });
           } else if (!intent.like && state.favorites.has(state.currentTrack.id)) {
             state.onToggleFavorite(state.currentTrack.id, state.currentTrack);
             replyWithVoice(`Removed ${state.currentTrack.title} from favorites.`, {
               resumePausedMusic: true,
+              userQuery: cleaned,
             });
           } else {
             replyWithVoice(
               intent.like
                 ? `${state.currentTrack.title} is already in your favorites.`
                 : `${state.currentTrack.title} is not in favorites.`,
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
             );
+          }
+          return;
+        case 'add-song':
+          if (state.onOpenAddSong) {
+            state.onOpenAddSong();
+            replyWithVoice('Opening Add Song so you can search and add tracks.', {
+              resumePausedMusic: true,
+              autoClosePanel: true,
+              userQuery: cleaned,
+            });
+          } else {
+            replyWithVoice('Use the Add Song button at the top to add new tracks.', {
+              resumePausedMusic: true,
+              userQuery: cleaned,
+            });
           }
           return;
         case 'navigate':
@@ -570,22 +809,26 @@ export function GroovyAssistant({
               state.onSetStudioConsoleOpen(true);
               replyWithVoice('Opening Studio Console.', {
                 resumePausedMusic: true,
+                userQuery: cleaned,
               });
             } else {
               replyWithVoice('Play a song first to open the Studio Console.', {
                 resumePausedMusic: true,
+                userQuery: cleaned,
               });
             }
           } else if (intent.target === 'minimize') {
             state.onSetStudioConsoleOpen(false);
             replyWithVoice('Minimized player.', {
               resumePausedMusic: true,
+              userQuery: cleaned,
             });
           } else {
             state.onSetStudioConsoleOpen(false);
             state.onNavigateTab(intent.target);
             replyWithVoice(`Opening ${intent.target}.`, {
               resumePausedMusic: true,
+              userQuery: cleaned,
             });
           }
           return;
@@ -597,7 +840,7 @@ export function GroovyAssistant({
           ) {
             replyWithVoice(
               'Your My Playlist is empty. Heart a song first, or pick another playlist.',
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
             );
             return;
           }
@@ -605,6 +848,7 @@ export function GroovyAssistant({
           state.onPlayPlaylist(intent.playlist.id);
           replyWithVoice(`Playing ${intent.playlist.title}.`, {
             autoClosePanel: true,
+            userQuery: cleaned,
           });
           return;
         case 'play-track':
@@ -616,6 +860,7 @@ export function GroovyAssistant({
               : `Playing ${intent.track.title}.`,
             {
               autoClosePanel: true,
+              userQuery: cleaned,
             }
           );
           return;
@@ -631,12 +876,23 @@ export function GroovyAssistant({
       }
 
       // Smart Gemini AI Fallback for natural language / ambiguous commands
+      setIsThinking(true);
       setGroovyReply('Thinking...');
       const aiAction = await interpretGroovyCommandWithAI({
         transcript: cleaned,
         playlists: state.playlists,
         currentTrack: state.currentTrack,
+        playerState: {
+          isPlaying: state.isPlaying,
+          shuffle: state.shuffle,
+          hookMode: state.hookMode,
+          djMode: state.djMode,
+          volumePercent: Math.round(state.volume * 100),
+          queueLength: state.queue.length,
+        },
+        recentTurns: recentTurnsRef.current,
       });
+      setIsThinking(false);
 
       if (aiAction) {
         switch (aiAction.action) {
@@ -647,6 +903,7 @@ export function GroovyAssistant({
               state.onPlayPlaylist(targetPlaylist.id);
               replyWithVoice(aiAction.reply || `Playing ${targetPlaylist.title}.`, {
                 autoClosePanel: true,
+                userQuery: cleaned,
               });
               return;
             }
@@ -659,15 +916,22 @@ export function GroovyAssistant({
               if (found) return;
               replyWithVoice(`I couldn't find "${q}" in the catalog.`, {
                 resumePausedMusic: true,
+                userQuery: cleaned,
               });
               return;
             }
             break;
           }
+          case 'recommend_similar':
+            playSimilarTracks(cleaned, aiAction.reply);
+            return;
+          case 'surprise_me':
+            playSurpriseTrack(cleaned, aiAction.reply);
+            return;
           case 'pause':
             resumeMusicAfterVoiceRef.current = false;
             state.onSetPlaying(false);
-            replyWithVoice(aiAction.reply || 'Music paused.');
+            replyWithVoice(aiAction.reply || 'Music paused.', { userQuery: cleaned });
             return;
           case 'resume':
             resumeMusicAfterVoiceRef.current = false;
@@ -675,11 +939,13 @@ export function GroovyAssistant({
               state.onSetPlaying(true);
               replyWithVoice(aiAction.reply || `Resuming ${state.currentTrack.title}.`, {
                 autoClosePanel: true,
+                userQuery: cleaned,
               });
             } else {
-              state.onPlayPlaylist('top-50-hindi');
-              replyWithVoice(aiAction.reply || 'Playing Top Hindi Songs.', {
+              state.onPlayPlaylist('trending-songs');
+              replyWithVoice(aiAction.reply || 'Playing Trending Songs.', {
                 autoClosePanel: true,
+                userQuery: cleaned,
               });
             }
             return;
@@ -688,6 +954,7 @@ export function GroovyAssistant({
             state.onNext();
             replyWithVoice(aiAction.reply || 'Playing next song.', {
               autoClosePanel: true,
+              userQuery: cleaned,
             });
             return;
           case 'previous':
@@ -695,6 +962,7 @@ export function GroovyAssistant({
             state.onPrev();
             replyWithVoice(aiAction.reply || 'Playing previous song.', {
               autoClosePanel: true,
+              userQuery: cleaned,
             });
             return;
           case 'shuffle': {
@@ -703,7 +971,7 @@ export function GroovyAssistant({
             state.onToggleShuffle(nextVal);
             replyWithVoice(
               aiAction.reply || (nextVal ? 'Shuffle is now on.' : 'Shuffle is now off.'),
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
             );
             return;
           }
@@ -711,6 +979,7 @@ export function GroovyAssistant({
             state.onSetRepeatMode(aiAction.repeatMode || 'all');
             replyWithVoice(aiAction.reply || 'Updated repeat mode.', {
               resumePausedMusic: true,
+              userQuery: cleaned,
             });
             return;
           case 'hook_mode': {
@@ -718,7 +987,17 @@ export function GroovyAssistant({
             state.onSetHookMode(nextHook);
             replyWithVoice(
               aiAction.reply || (nextHook ? 'Hook mode activated.' : 'Switched to full song mode.'),
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
+            );
+            return;
+          }
+          case 'dj_mode': {
+            const nextDj =
+              typeof aiAction.boolValue === 'boolean' ? aiAction.boolValue : !state.djMode;
+            state.onSetDjMode?.(nextDj);
+            replyWithVoice(
+              aiAction.reply || (nextDj ? 'DJ crossfade mode activated.' : 'DJ mode turned off.'),
+              { resumePausedMusic: true, userQuery: cleaned }
             );
             return;
           }
@@ -726,7 +1005,7 @@ export function GroovyAssistant({
             state.onSetMuted(Boolean(aiAction.boolValue));
             replyWithVoice(
               aiAction.reply || (aiAction.boolValue ? 'Audio muted.' : 'Audio unmuted.'),
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
             );
             return;
           case 'volume_set': {
@@ -735,6 +1014,7 @@ export function GroovyAssistant({
             state.onSetVolume(pct / 100);
             replyWithVoice(aiAction.reply || `Volume set to ${pct} percent.`, {
               resumePausedMusic: true,
+              userQuery: cleaned,
             });
             return;
           }
@@ -745,6 +1025,7 @@ export function GroovyAssistant({
             state.onSetVolume(nextVol);
             replyWithVoice(aiAction.reply || `Volume set to ${Math.round(nextVol * 100)} percent.`, {
               resumePausedMusic: true,
+              userQuery: cleaned,
             });
             return;
           }
@@ -754,9 +1035,24 @@ export function GroovyAssistant({
                 (state.currentTrack
                   ? `Now playing ${state.currentTrack.title} by ${state.currentTrack.artist}.`
                   : 'Nothing is playing right now.'),
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
             );
             return;
+          case 'queue_info': {
+            const idx = state.queue.findIndex((t) => t.id === state.currentTrack?.id);
+            const nextTrack =
+              idx >= 0 && idx + 1 < state.queue.length
+                ? state.queue[idx + 1]
+                : state.queue[0];
+            replyWithVoice(
+              aiAction.reply ||
+                (nextTrack
+                  ? `Up next is ${nextTrack.title} by ${nextTrack.artist}.`
+                  : 'Your queue is currently empty.'),
+              { resumePausedMusic: true, userQuery: cleaned }
+            );
+            return;
+          }
           case 'favorite':
             if (state.currentTrack) {
               const like = aiAction.boolValue ?? true;
@@ -766,6 +1062,15 @@ export function GroovyAssistant({
             }
             replyWithVoice(aiAction.reply || 'Updated your favorites.', {
               resumePausedMusic: true,
+              userQuery: cleaned,
+            });
+            return;
+          case 'add_song':
+            state.onOpenAddSong?.();
+            replyWithVoice(aiAction.reply || 'Opening Add Song.', {
+              resumePausedMusic: true,
+              autoClosePanel: true,
+              userQuery: cleaned,
             });
             return;
           case 'navigate':
@@ -781,7 +1086,10 @@ export function GroovyAssistant({
               state.onSetStudioConsoleOpen(false);
               state.onNavigateTab(aiAction.navTarget);
             }
-            replyWithVoice(aiAction.reply || 'Done.', { resumePausedMusic: true });
+            replyWithVoice(aiAction.reply || 'Done.', {
+              resumePausedMusic: true,
+              userQuery: cleaned,
+            });
             return;
           case 'smalltalk':
           case 'dismiss':
@@ -789,7 +1097,7 @@ export function GroovyAssistant({
             replyWithVoice(
               aiAction.reply ||
                 "I didn't quite catch a command. Try saying Play followed by a song or playlist.",
-              { resumePausedMusic: true }
+              { resumePausedMusic: true, userQuery: cleaned }
             );
             return;
         }
@@ -798,15 +1106,23 @@ export function GroovyAssistant({
       if (intent.type === 'search-and-play') {
         replyWithVoice(`I couldn't find "${intent.query}" in the catalog.`, {
           resumePausedMusic: true,
+          userQuery: cleaned,
         });
       } else {
         replyWithVoice(
           `I heard "${cleaned}". Try saying Play followed by a song, artist, or playlist name.`,
-          { resumePausedMusic: true }
+          { resumePausedMusic: true, userQuery: cleaned }
         );
       }
     },
-    [armListeningWindow, executeSearchAndPlay, replyWithVoice]
+    [
+      armListeningWindow,
+      clearWelcomeAutoClose,
+      executeSearchAndPlay,
+      playSimilarTracks,
+      playSurpriseTrack,
+      replyWithVoice,
+    ]
   );
 
   const stopRecognition = useCallback(() => {
@@ -1233,10 +1549,124 @@ export function GroovyAssistant({
       document.removeEventListener('visibilitychange', onVisibility);
       stopRecognition();
       if (armedTimerRef.current) window.clearTimeout(armedTimerRef.current);
+      clearWelcomeAutoClose();
     };
-  }, [startRecognition, stopRecognition]);
+  }, [clearWelcomeAutoClose, startRecognition, stopRecognition]);
+
+  const speakWelcomeGreeting = useCallback(
+    (greetingText: string) => {
+      if (!latestRef.current.voiceRepliesEnabled) {
+        setWelcomeAudioPending(false);
+        return;
+      }
+      setWelcomeAudioPending(false);
+      isSpeakingRef.current = true;
+      speakGroovyReply(greetingText, {
+        onStart: () => {
+          if (isSpeakingRef.current) {
+            setPhase('speaking');
+          }
+        },
+        onEnd: () => {
+          window.setTimeout(() => {
+            isSpeakingRef.current = false;
+            greetingActiveRef.current = false;
+            setPhase(handsFreeWakeRef.current ? 'standby' : 'idle');
+          }, 40);
+        },
+        onBlocked: () => {
+          isSpeakingRef.current = false;
+          setWelcomeAudioPending(true);
+          setPhase(handsFreeWakeRef.current ? 'standby' : 'idle');
+        },
+      });
+    },
+    []
+  );
+
+  // First-time open welcome greeting (auto-speaks when allowed or unlocks on first interaction)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !groovyVoiceTips) return;
+    try {
+      if (sessionStorage.getItem(WELCOME_SESSION_KEY) === '1') return;
+    } catch {
+      // ignore storage errors
+    }
+
+    const openTimer = window.setTimeout(() => {
+      try {
+        if (sessionStorage.getItem(WELCOME_SESSION_KEY) === '1') return;
+        sessionStorage.setItem(WELCOME_SESSION_KEY, '1');
+      } catch {
+        // ignore
+      }
+
+      if (
+        !latestRef.current.groovyVoiceTips ||
+        latestRef.current.isPlaying ||
+        latestRef.current.currentTrack ||
+        panelOpenRef.current ||
+        activeListeningRef.current
+      ) {
+        return;
+      }
+
+      const greeting = buildGroovyWelcomeGreeting();
+      welcomeTextRef.current = greeting;
+      greetingActiveRef.current = true;
+      panelOpenRef.current = true;
+      setPanelOpen(true);
+      setGroovyReply(greeting);
+      speakWelcomeGreeting(greeting);
+
+      clearWelcomeAutoClose();
+      welcomeAutoCloseTimerRef.current = window.setTimeout(() => {
+        if (
+          greetingActiveRef.current &&
+          !isSpeakingRef.current &&
+          !activeListeningRef.current &&
+          panelOpenRef.current
+        ) {
+          greetingActiveRef.current = false;
+          setWelcomeAudioPending(false);
+          panelOpenRef.current = false;
+          setPanelOpen(false);
+        }
+      }, 14000);
+    }, 850);
+
+    return () => {
+      window.clearTimeout(openTimer);
+    };
+  }, [clearWelcomeAutoClose, groovyVoiceTips, speakWelcomeGreeting]);
+
+  // If browser blocked unprompted autoplay on initial mount, speak greeting cleanly on first tap/keypress
+  useEffect(() => {
+    if (!welcomeAudioPending || typeof window === 'undefined') return;
+
+    const handleFirstUnlock = (event: Event) => {
+      if (!greetingActiveRef.current || !welcomeTextRef.current) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('[data-groovy-no-welcome="true"]')) return;
+      if (latestRef.current.isPlaying || activeListeningRef.current) {
+        setWelcomeAudioPending(false);
+        return;
+      }
+      clearWelcomeAutoClose();
+      speakWelcomeGreeting(welcomeTextRef.current);
+    };
+
+    window.addEventListener('pointerdown', handleFirstUnlock, { capture: true, once: true });
+    window.addEventListener('keydown', handleFirstUnlock, { capture: true, once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstUnlock, { capture: true });
+      window.removeEventListener('keydown', handleFirstUnlock, { capture: true });
+    };
+  }, [clearWelcomeAutoClose, speakWelcomeGreeting, welcomeAudioPending]);
 
   const handleFloatingMicClick = useCallback(() => {
+    clearWelcomeAutoClose();
+    setWelcomeAudioPending(false);
     if (phase === 'listening') {
       armedUntilRef.current = 0;
       if (armedTimerRef.current) window.clearTimeout(armedTimerRef.current);
@@ -1260,7 +1690,7 @@ export function GroovyAssistant({
     setMicError(null);
 
     if (speechSupported) {
-      setGroovyReply('Listening... Say e.g. "Play Arijit songs" or "Play 2 AM playlist".');
+      setGroovyReply('Listening... Say e.g. "Play Arijit songs" or "More like this".');
       startRecognition('one-shot');
     } else {
       setMicError(
@@ -1268,6 +1698,7 @@ export function GroovyAssistant({
       );
     }
   }, [
+    clearWelcomeAutoClose,
     phase,
     resumeMusicIfNeeded,
     speechSupported,
@@ -1288,6 +1719,7 @@ export function GroovyAssistant({
   }, [handleFloatingMicClick]);
 
   const handleToggleHandsFreeWake = () => {
+    clearWelcomeAutoClose();
     if (!speechSupported) {
       setMicError(
         'Hands-free wake word requires Chrome, Edge, or Android browser speech support.'
@@ -1313,6 +1745,8 @@ export function GroovyAssistant({
   };
 
   const handleClosePanel = () => {
+    clearWelcomeAutoClose();
+    setWelcomeAudioPending(false);
     if (greetingActiveRef.current || isSpeakingRef.current) {
       greetingActiveRef.current = false;
       stopGroovySpeech();
@@ -1336,6 +1770,7 @@ export function GroovyAssistant({
 
   const handleTextSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    clearWelcomeAutoClose();
     const cmd = textCommand.trim();
     if (!cmd) return;
     setTextCommand('');
@@ -1352,6 +1787,15 @@ export function GroovyAssistant({
   const isListeningNow = phase === 'listening';
   const isStandbyNow = handsFreeWake && phase === 'standby';
 
+  const quickCommands = currentTrack
+    ? [
+        'More like this',
+        djMode ? 'DJ mode off' : 'DJ mode on',
+        favorites.has(currentTrack.id) ? "What's next?" : 'Save song',
+        hookMode ? 'Full song' : 'Hook mode on',
+      ]
+    : ['Surprise me', 'Play Trending Songs', '2 AM playlist', 'Add song'];
+
   return (
     <div className={`fixed ${containerBottomClass} flex flex-col items-end gap-3 pointer-events-none`}>
       {/* Floating Groovy Assistant Panel */}
@@ -1359,7 +1803,8 @@ export function GroovyAssistant({
         <div
           role="dialog"
           aria-label="Groovy Voice Assistant"
-          className="pointer-events-auto w-[min(calc(100vw-1.5rem),296px)] rounded-2xl bg-[#11111B]/95 backdrop-blur-2xl border border-violet-500/35 shadow-[0_20px_56px_-14px_rgba(124,58,237,0.6)] overflow-hidden"
+          onPointerDown={clearWelcomeAutoClose}
+          className="pointer-events-auto w-[min(calc(100vw-1.5rem),304px)] rounded-2xl bg-[#11111B]/95 backdrop-blur-2xl border border-violet-500/35 shadow-[0_20px_56px_-14px_rgba(124,58,237,0.6)] overflow-hidden"
         >
           {/* Header */}
           <div className="px-3 py-2 border-b border-white/[0.08] bg-gradient-to-r from-violet-950/60 via-[#131322] to-blue-950/40">
@@ -1385,31 +1830,37 @@ export function GroovyAssistant({
                     className={`inline-flex items-center gap-1 text-[10px] font-medium ${
                       isListeningNow
                         ? 'text-blue-300'
-                        : phase === 'speaking'
-                          ? 'text-violet-300'
-                          : isStandbyNow
-                            ? 'text-emerald-300'
-                            : 'text-slate-400'
+                        : isThinking
+                          ? 'text-amber-300'
+                          : phase === 'speaking'
+                            ? 'text-violet-300'
+                            : isStandbyNow
+                              ? 'text-emerald-300'
+                              : 'text-slate-400'
                     }`}
                   >
                     <span
                       className={`h-1.5 w-1.5 rounded-full ${
                         isListeningNow
                           ? 'bg-blue-400 animate-ping'
-                          : phase === 'speaking'
-                            ? 'bg-violet-400 animate-pulse'
-                            : isStandbyNow
-                              ? 'bg-emerald-400'
-                              : 'bg-slate-500'
+                          : isThinking
+                            ? 'bg-amber-400 animate-pulse'
+                            : phase === 'speaking'
+                              ? 'bg-violet-400 animate-pulse'
+                              : isStandbyNow
+                                ? 'bg-emerald-400'
+                                : 'bg-slate-500'
                       }`}
                     />
                     {isListeningNow
                       ? 'Listening...'
-                      : phase === 'speaking'
-                        ? 'Speaking'
-                        : isStandbyNow
-                          ? 'Hands-Free'
-                          : 'Tap to Talk'}
+                      : isThinking
+                        ? 'Thinking...'
+                        : phase === 'speaking'
+                          ? 'Speaking'
+                          : isStandbyNow
+                            ? 'Hands-Free'
+                            : 'Tap to Talk'}
                   </span>
                 </div>
               </div>
@@ -1417,6 +1868,7 @@ export function GroovyAssistant({
               <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
+                  data-groovy-no-welcome="true"
                   onClick={() => setVoiceRepliesEnabled((prev) => !prev)}
                   aria-label={voiceRepliesEnabled ? 'Mute Groovy voice replies' : 'Enable Groovy voice replies'}
                   title={voiceRepliesEnabled ? 'Voice replies: On' : 'Voice replies: Off'}
@@ -1430,6 +1882,7 @@ export function GroovyAssistant({
                 </button>
                 <button
                   type="button"
+                  data-groovy-no-welcome="true"
                   onClick={handleClosePanel}
                   aria-label="Minimize Groovy assistant"
                   className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] transition-colors"
@@ -1481,7 +1934,7 @@ export function GroovyAssistant({
             </div>
 
             {/* Live Transcript / Groovy Response */}
-            <div className="rounded-xl bg-[#090910] border border-white/[0.07] px-2.5 py-2 space-y-1">
+            <div className="rounded-xl bg-[#090910] border border-white/[0.07] px-2.5 py-2 space-y-1.5">
               {liveTranscript ? (
                 <p className="text-[11px] text-blue-300 font-medium leading-snug">
                   &ldquo;{liveTranscript}&rdquo;
@@ -1496,14 +1949,26 @@ export function GroovyAssistant({
                 {groovyReply}
               </p>
 
+              {welcomeAudioPending && welcomeTextRef.current ? (
+                <button
+                  type="button"
+                  data-groovy-no-welcome="true"
+                  onClick={() => speakWelcomeGreeting(welcomeTextRef.current)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 border border-violet-400/35 px-2 py-1 text-[10px] font-medium text-violet-200 transition-colors"
+                >
+                  <Volume2 className="w-3 h-3 text-violet-300" />
+                  Tap to hear Groovy&apos;s welcome
+                </button>
+              ) : null}
+
               {micError ? (
                 <p className="text-[10px] text-amber-300 pt-0.5">{micError}</p>
               ) : null}
             </div>
 
-            {/* Quick Voice Shortcuts */}
+            {/* Context-Aware Quick Voice Shortcuts */}
             <div className="flex flex-wrap gap-1">
-              {QUICK_COMMANDS.map((cmd) => (
+              {quickCommands.map((cmd) => (
                 <button
                   key={cmd}
                   type="button"
@@ -1521,7 +1986,8 @@ export function GroovyAssistant({
                 type="text"
                 value={textCommand}
                 onChange={(e) => setTextCommand(e.target.value)}
-                placeholder='Ask Groovy (e.g. "Play 2 AM")...'
+                onFocus={clearWelcomeAutoClose}
+                placeholder='Ask Groovy (e.g. "More like this")...'
                 aria-label="Type a command for Groovy"
                 className="flex-1 h-8 rounded-xl bg-[#090910] border border-white/10 px-2.5 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-violet-500"
               />
@@ -1534,6 +2000,7 @@ export function GroovyAssistant({
               </button>
               <button
                 type="button"
+                data-groovy-no-welcome="true"
                 onClick={handleFloatingMicClick}
                 aria-label={isListeningNow ? 'Stop listening' : 'Tap to speak to Groovy'}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white transition-all ${
@@ -1556,6 +2023,7 @@ export function GroovyAssistant({
       {/* Floating Bottom-Right Cute Groovy Avatar Button */}
       <button
         type="button"
+        data-groovy-no-welcome="true"
         onClick={handleFloatingMicClick}
         aria-label="Ask Groovy voice assistant"
         title='Tap to talk to Groovy (auto-pauses music) · Alt+G'

@@ -245,23 +245,23 @@ export function ProfileModal({
                 </span>
               </div>
 
-              <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              <div className="flex flex-col sm:flex-row gap-3 sm:gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
                     onOpenCreatePlaylist();
                   }}
-                  className="flex-1 inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-blue-500 text-xs font-semibold text-white hover:opacity-95 transition-opacity"
+                  className="w-full sm:w-auto sm:flex-1 inline-flex h-12 sm:h-10 px-4 items-center justify-center gap-2.5 sm:gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-blue-500 text-sm sm:text-xs font-semibold text-white shadow-lg shadow-violet-950/30 hover:opacity-95 transition-opacity shrink-0"
                 >
-                  <FolderPlus className="w-4 h-4" />
-                  New Playlist
+                  <FolderPlus className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
+                  <span>New Playlist</span>
                 </button>
                 <button
                   type="button"
                   disabled={authActionLoading}
                   onClick={() => void signOutUser()}
-                  className={`inline-flex h-10 items-center justify-center gap-2 px-4 rounded-xl border text-xs font-semibold transition-colors disabled:opacity-60 ${
+                  className={`w-full sm:w-auto inline-flex h-11 sm:h-10 items-center justify-center gap-2 px-4 rounded-xl border text-sm sm:text-xs font-semibold transition-colors disabled:opacity-60 shrink-0 ${
                     isLight
                       ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
                       : 'border-rose-500/30 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20'

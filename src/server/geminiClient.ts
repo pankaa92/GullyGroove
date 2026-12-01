@@ -24,6 +24,8 @@ export interface InterpretedGroovyAction {
   action:
     | 'play_playlist'
     | 'play_query'
+    | 'recommend_similar'
+    | 'surprise_me'
     | 'pause'
     | 'resume'
     | 'next'
@@ -31,11 +33,14 @@ export interface InterpretedGroovyAction {
     | 'shuffle'
     | 'repeat'
     | 'hook_mode'
+    | 'dj_mode'
     | 'mute'
     | 'volume_set'
     | 'volume_delta'
     | 'whats_playing'
+    | 'queue_info'
     | 'favorite'
+    | 'add_song'
     | 'navigate'
     | 'smalltalk'
     | 'dismiss'
@@ -53,7 +58,21 @@ export interface InterpretedGroovyAction {
 export async function interpretGroovyWithGemini(input: {
   transcript: string;
   playlists: Array<{ id: string; title: string; mood: string }>;
-  currentTrack?: { title: string; artist: string } | null;
+  currentTrack?: {
+    title: string;
+    artist: string;
+    language?: string;
+    genre?: string;
+  } | null;
+  playerState?: {
+    isPlaying?: boolean;
+    shuffle?: boolean;
+    hookMode?: boolean;
+    djMode?: boolean;
+    volumePercent?: number;
+    queueLength?: number;
+  } | null;
+  recentTurns?: Array<{ user: string; assistant: string }>;
 }): Promise<InterpretedGroovyAction | null> {
   const ai = getGeminiClient();
   if (!ai) return null;
@@ -63,30 +82,50 @@ export async function interpretGroovyWithGemini(input: {
     .join('\n');
 
   const nowPlayingText = input.currentTrack
-    ? `${input.currentTrack.title} by ${input.currentTrack.artist}`
+    ? `${input.currentTrack.title} by ${input.currentTrack.artist}${
+        input.currentTrack.language ? ` (${input.currentTrack.language}` : ''
+      }${input.currentTrack.genre ? `, ${input.currentTrack.genre})` : input.currentTrack.language ? ')' : ''}`
     : 'Nothing currently playing';
 
-  const systemInstruction = `You are Groovy, a smart, warm female voice assistant inside the GullyGroove music streaming app.
-Interpret the user's spoken command accurately—even with Indian-English speech-to-text quirks or Hinglish phrases—and map it to one structured player action.
-Common Indian-English voice-to-text quirks to normalize mentally:
-- "arjit", "arijeet", "are jeet", "arey jeet", "hare jeet", "arijit sing" -> artist "Arijit Singh"
-- "bangla", "bangali", "bengoli" -> "Bengali"
-- "shaadi", "sadi" -> "Shadi"
-- "bhakthi" -> "Bhakti"
-- "do baje" -> "2 AM"
-- Hinglish verbs like "chalao", "bajao", "sunao", "lagao", "play karo" mean play; "ruko" / "band karo" mean pause; "agla gana" means next; "awaz kam/badhao" means volume down/up.
+  const stateSummary = input.playerState
+    ? `isPlaying=${Boolean(input.playerState.isPlaying)}, shuffle=${Boolean(input.playerState.shuffle)}, hookMode=${Boolean(input.playerState.hookMode)}, djMode=${Boolean(input.playerState.djMode)}, volume=${input.playerState.volumePercent ?? 80}%, queueCount=${input.playerState.queueLength ?? 0}`
+    : 'Unknown';
 
-CRITICAL distinction:
-- If the user asks for a specific singer or artist (e.g., "play arijit songs", "arijit singh ke gane chalao", "play kishore kumar", "play ali zafar", "play diljit"), ALWAYS return action "play_query" with that clean artist name (e.g. query: "Arijit Singh"), NOT "play_playlist" ("2am-playlist")!
-- If the user asks for a language/style collection without a playlist name (e.g., "play bengali songs"), return action "play_query" with query: "Bengali" unless a playlist directly represents it (like "hindi", "south", "bhojpuri", "korean").
-- Only return "play_playlist" when they ask for a mood, occasion, or named playlist (e.g. "2 AM playlist", "late night", "wedding sangeet", "gym workout", "90s classics", "bhakti", "bus driver", "party dj").
-- Never turn conversational chatter, questions, greetings, or unclear noise into play_query unless the user actually wants to play or search for music.
-Keep "reply" to 1 short, natural, friendly spoken sentence (under 10 words when possible) without emojis or markdown.
+  const historyText =
+    input.recentTurns && input.recentTurns.length > 0
+      ? input.recentTurns
+          .slice(-3)
+          .map((t) => `User: "${t.user}" -> Groovy: "${t.assistant}"`)
+          .join('\n')
+      : 'None';
+
+  const systemInstruction = `You are Groovy, a sharp, warm female music assistant inside GullyGroove.
+Interpret the user's command accurately—including Indian-English speech-to-text quirks, Hinglish phrases, mood descriptions, and follow-ups referencing recent turns or the current track—and return one structured JSON action.
+
+Indian-English & Hinglish normalization:
+- "arjit", "arijeet", "are jeet", "hare jeet", "arijit sing" -> "Arijit Singh"
+- "shreya goshal" -> "Shreya Ghoshal"; "diljeet" -> "Diljit Dosanjh"; "aatif" -> "Atif Aslam"
+- "bangla/bangali" -> "Bengali"; "shaadi/sadi" -> "Shadi"; "bhakthi" -> "Bhakti"; "do baje" -> "2 AM"
+- Hinglish verbs: "chalao/bajao/sunao/lagao" = play; "ruko/band karo/rok do" = pause; "agla/next karo" = next; "pichla" = previous; "awaz badhao/kam" = volume up/down; "dobara" = replay/repeat.
+
+Intent Precision Rules:
+1. Specific singer/artist (e.g. "arijit ke gane", "play kishore kumar", "another song by him/her" referring to currentTrack.artist) -> ALWAYS action "play_query" with clean artist/song query.
+2. Mood / vibe / occasion / activity (e.g. "feeling sad", "gym energy", "long drive", "late night", "wedding", "morning prayer", "study/chill") -> action "play_playlist" using the best matching playlistId from Available playlists.
+3. "More like this", "similar songs", "same vibe", "recommend something like this" -> action "recommend_similar".
+4. "Surprise me", "play anything good", "kuch bhi acha chalao" -> action "surprise_me".
+5. "Add a song", "request a song", "add <song>" -> action "add_song" (with optional query).
+6. "DJ mode on/off", "crossfade on/off" -> action "dj_mode" with boolValue.
+7. "What's next?", "how many songs in queue?" -> action "queue_info".
+8. Conversational questions, music trivia, or casual chat -> action "smalltalk" with a crisp, helpful spoken answer (never force random music search for questions like "who sang this?" or "how are you").
+Keep "reply" concise, natural, and spoken-friendly (under 14 words, no emojis, no markdown).
 
 Available playlists:
 ${playlistList}
 
-Current track: ${nowPlayingText}`;
+Current track: ${nowPlayingText}
+Player state: ${stateSummary}
+Recent conversation:
+${historyText}`;
 
   const response = await ai.models.generateContent({
     model: 'gemini-4-hydrogen',
@@ -103,6 +142,8 @@ Current track: ${nowPlayingText}`;
             enum: [
               'play_playlist',
               'play_query',
+              'recommend_similar',
+              'surprise_me',
               'pause',
               'resume',
               'next',
@@ -110,11 +151,14 @@ Current track: ${nowPlayingText}`;
               'shuffle',
               'repeat',
               'hook_mode',
+              'dj_mode',
               'mute',
               'volume_set',
               'volume_delta',
               'whats_playing',
+              'queue_info',
               'favorite',
+              'add_song',
               'navigate',
               'smalltalk',
               'dismiss',
@@ -127,12 +171,12 @@ Current track: ${nowPlayingText}`;
           },
           query: {
             type: Type.STRING,
-            description: 'Clean song or artist query when action is play_query.',
+            description: 'Clean song or artist query when action is play_query or add_song.',
           },
           boolValue: {
             type: Type.BOOLEAN,
             description:
-              'Boolean flag for shuffle, hook_mode, mute, or favorite (true=like, false=unlike).',
+              'Boolean flag for shuffle, hook_mode, dj_mode, mute, or favorite (true=like, false=unlike).',
           },
           repeatMode: {
             type: Type.STRING,
