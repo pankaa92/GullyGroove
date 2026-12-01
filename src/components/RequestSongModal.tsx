@@ -410,24 +410,26 @@ export function RequestSongModal({
                   </p>
                 </div>
 
-                <div className="pt-1 flex flex-col sm:flex-row gap-2.5">
+                <div className="pt-1 flex flex-col sm:flex-row gap-3 sm:gap-2.5">
                   <button
                     type="button"
                     disabled={authActionLoading}
                     onClick={() => void signInWithGoogle()}
-                    className="flex-1 inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-blue-500 text-xs font-semibold text-white shadow-lg shadow-violet-950/40 hover:opacity-95 disabled:opacity-60"
+                    className="w-full sm:w-auto sm:flex-1 inline-flex h-12 sm:h-11 px-4 items-center justify-center gap-2.5 sm:gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-blue-500 text-sm sm:text-xs font-semibold text-white shadow-lg shadow-violet-950/40 hover:opacity-95 disabled:opacity-60 shrink-0"
                   >
                     {authActionLoading ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <Loader2 className="w-[18px] h-[18px] sm:w-4 sm:h-4 animate-spin shrink-0" />
                     ) : (
-                      <LogIn className="w-4 h-4" />
+                      <LogIn className="w-[18px] h-[18px] sm:w-4 sm:h-4 shrink-0" />
                     )}
-                    {authActionLoading ? 'Connecting to Google...' : 'Continue with Google'}
+                    <span>
+                      {authActionLoading ? 'Connecting to Google...' : 'Continue with Google'}
+                    </span>
                   </button>
                   <button
                     type="button"
                     onClick={handleClose}
-                    className={`inline-flex h-11 items-center justify-center px-4 rounded-xl border text-xs font-medium transition-colors ${
+                    className={`w-full sm:w-auto inline-flex h-11 items-center justify-center px-4 rounded-xl border text-sm sm:text-xs font-medium transition-colors shrink-0 ${
                       isLight
                         ? 'border-slate-200 text-slate-700 hover:bg-slate-100'
                         : 'border-white/10 text-slate-300 hover:bg-white/5 hover:text-white'
